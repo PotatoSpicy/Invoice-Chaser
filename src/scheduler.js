@@ -60,7 +60,16 @@ function cleanupSettled(userId) {
   }
 }
 
-async function runForUser(user, { sync = true } = {}) {
+// One run per user at a time: the hourly tick and "Sync and check now" can overlap,
+// and two runs would each draft (and auto-send) the same step.
+const inFlight = new Set();
+async function runForUser(user, opts) {
+  if (inFlight.has(user.id)) return 0;
+  inFlight.add(user.id);
+  try { return await runUnlocked(user, opts); } finally { inFlight.delete(user.id); }
+}
+
+async function runUnlocked(user, { sync = true } = {}) {
   if (sync) await integrations.syncAll(user.id);
   cleanupSettled(user.id);
   let created = 0;

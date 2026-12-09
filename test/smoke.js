@@ -133,6 +133,23 @@ async function req(method, url, form) {
   assert.strictEqual(db.all('users')[0].plan, 'active');
   ok('Stripe webhook verifies signatures and activates the plan');
 
+  // No duplicate emails: overlapping engine runs, and a double-clicked Send
+  {
+    const scheduler = require('../src/scheduler');
+    const { sendReminder } = require('../src/mailer');
+    const u = db.insert('users', { email: 'dup@example.com', autoSend: true });
+    const c = db.insert('clients', { userId: u.id, name: 'Dup Co', email: 'ap@dup.example', paused: false });
+    const inv = db.insert('invoices', { userId: u.id, clientId: c.id, number: 'DUP-1', amount: 100, currency: 'USD', dueDate: '2026-12-01', status: 'open', paused: false });
+    await Promise.all([scheduler.runForUser(u, { sync: false }), scheduler.runForUser(u, { sync: false })]);
+    assert.strictEqual(db.all('reminders', (x) => x.invoiceId === inv.id).length, 1, 'overlapping runs draft once');
+    assert.strictEqual(db.all('outbox', (e) => e.userId === u.id).length, 1, 'overlapping runs send once');
+    const inv2 = db.insert('invoices', { userId: u.id, clientId: c.id, number: 'DUP-2', amount: 100, currency: 'USD', dueDate: '2026-12-01', status: 'open', paused: false });
+    const r2 = db.insert('reminders', { userId: u.id, invoiceId: inv2.id, clientId: c.id, step: 2, status: 'draft', subject: 's', body: 'b' });
+    await Promise.all([sendReminder(r2.id), sendReminder(r2.id)]);
+    assert.strictEqual(db.all('outbox', (e) => e.userId === u.id).length, 2, 'double-clicked Send delivers once');
+  }
+  ok('no duplicate emails from overlapping runs or a double-clicked Send');
+
   // Bad login
   cookie = '';
   r = await req('POST', '/login', { email: 'ryan@example.com', password: 'wrong-password' });

@@ -11,7 +11,7 @@ const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link 
 
 const STATUS = {
   open: 'Open', paid: 'Paid', draft: 'Waiting for review', sent: 'Sent', skipped: 'Skipped', failed: 'Not sent',
-  paused: 'Paused', connected: 'Connected', overdue: 'Overdue', upcoming: 'Not due yet',
+  paused: 'Paused', sending: 'Sending', connected: 'Connected', overdue: 'Overdue', upcoming: 'Not due yet',
 };
 const status = (s) => `<span class="status s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 const fig = (amount, cur) => `<span class="fig">${esc(money(amount, cur))}</span>`;

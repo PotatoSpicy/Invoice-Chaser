@@ -45,6 +45,10 @@ async function deliver({ userId, from, to, replyTo, subject, text }) {
 async function sendReminder(reminderId) {
   const r = db.get('reminders', reminderId);
   if (!r || r.status === 'sent') return r;
+  // Claim the reminder before any await, so a double-click or an overlapping engine run can't send it twice.
+  // A claim older than 5 minutes is treated as a crashed send and may be retried.
+  if (r.status === 'sending' && Date.now() - new Date(r.sendingAt).getTime() < 5 * 60 * 1000) return r;
+  db.update('reminders', r.id, { status: 'sending', sendingAt: new Date().toISOString() });
   const inv = db.get('invoices', r.invoiceId);
   const client = inv && db.get('clients', inv.clientId);
   const user = db.get('users', r.userId);
