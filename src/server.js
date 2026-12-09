@@ -45,10 +45,23 @@ function own(table, req) {
   return row;
 }
 
+// What Nudgely has done for this account so far: shown when asking someone to pay.
+function results(user) {
+  const sent = db.all('reminders', (r) => r.userId === user.id && r.status === 'sent');
+  const remindedIds = new Set(sent.map((r) => r.invoiceId));
+  const paid = db.all('invoices', (i) => i.userId === user.id && i.status === 'paid' && remindedIds.has(i.id));
+  const waiting = db.all('reminders', (r) => r.userId === user.id && r.status === 'draft').length;
+  return { sentCount: sent.length, paidCount: paid.length, paidN: paid.reduce((a, i) => a + i.amount, 0), cur: paid[0]?.currency || 'USD', waiting };
+}
+
 function trialBanner(user) {
   if (!billing.enabled() || user.plan === 'active') return '';
   const d = billing.trialDaysLeft(user);
-  return `<p class="trial">${d > 0 ? `Your free trial ends in ${d} day${d === 1 ? '' : 's'}.` : 'Your free trial has ended, so reminders are drafted but not sent.'} <a href="/billing">Subscribe for $29 a month</a></p>`;
+  const r = results(user);
+  const won = r.paidN > 0 ? ` So far, ${money(r.paidN, r.cur)} has been paid after a reminder.` : '';
+  const lead = d > 0 ? `Your free trial ends in ${d} day${d === 1 ? '' : 's'}.${won}`
+    : `Your free trial has ended, so reminders are drafted but not sent.${r.waiting ? ` ${r.waiting} ${r.waiting === 1 ? 'is' : 'are'} waiting.` : ''}`;
+  return `<p class="trial">${lead} <a href="/billing">Subscribe for $29 a month</a></p>`;
 }
 
 // ---------------- Auth ----------------
@@ -398,7 +411,7 @@ app.get('/outbox', requireUser, (req, res) => {
 });
 
 app.get('/billing', requireUser, (req, res) => res.send(V.billingPage({
-  user: req.user, enabled: billing.enabled(), active: billing.isActive(req.user), daysLeft: billing.trialDaysLeft(req.user), ...flash(req),
+  user: req.user, enabled: billing.enabled(), active: billing.isActive(req.user), daysLeft: billing.trialDaysLeft(req.user), results: results(req.user), ...flash(req),
 })));
 app.post('/billing/checkout', requireUser, billing.checkout);
 app.post('/billing/portal', requireUser, billing.portal);

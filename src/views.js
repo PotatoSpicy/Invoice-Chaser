@@ -181,10 +181,23 @@ function landing({ sequence, demo }) {
     <li><h3>Review and send</h3><p>Drafts wait for your OK, or switch on auto-send. A first email is never a final notice, and replies come straight to your inbox.</p></li>
   </ol>
 </section>
-<section class="price">
-  <h2>One price for everyone: <span class="fig">$29</span> a month</h2>
-  <p>Unlimited invoices and clients, built for freelancers and teams of 2 to 15. Credit-control software made for finance departments usually starts around $250 a month.</p>
-  <a class="btn" href="/signup">Start a 14-day free trial</a>
+<section class="price" aria-labelledby="price-h">
+  <div class="price-offer">
+    <h2 id="price-h"><span class="fig price-fig">$29</span> a month, one plan</h2>
+    <p>Unlimited invoices, clients and reminders. Built for freelancers and teams of 2 to 15.</p>
+    <p class="payback">That's less than 2% of one ${esc(demo.amount)} invoice like <span class="nowrap">${esc(demo.invoice)}</span>. Credit-control software for finance departments usually starts around $250 a month.</p>
+    <p class="hero-actions"><a class="btn" href="/signup">Start a 14-day free trial</a><span class="quiet">No card needed to start.</span></p>
+  </div>
+  <dl class="faq">
+    <dt>Will my clients know it's automated?</dt>
+    <dd>Each email goes out under your business name and replies land in your own inbox. You read every draft before it sends, unless you switch on auto-send.</dd>
+    <dt>What happens when a client pays?</dt>
+    <dd>Invoices paid in Stripe, QuickBooks or Xero drop out at the next sync and their reminders stop. For CSV invoices, mark them paid in one click.</dd>
+    <dt>What happens when the trial ends?</dt>
+    <dd>Nothing is charged, because there's no card on file. Nudgely keeps drafting reminders but holds them until you subscribe.</dd>
+    <dt>Can I cancel?</dt>
+    <dd>Yes, any time from the Billing page. You keep access until the end of the month you paid for.</dd>
+  </dl>
 </section>`,
   });
 }
@@ -394,13 +407,20 @@ ${emails.map((e) => `<article class="letter letter-sent"><dl class="letter-head"
   });
 }
 
-function billingPage({ user, enabled, active, daysLeft, msg }) {
+function billingPage({ user, enabled, active, daysLeft, results: r, msg }) {
+  const tally = r && r.sentCount ? `<dl class="tally">
+  <div><dt>Reminders sent</dt><dd class="fig">${r.sentCount}</dd></div>
+  <div><dt>Invoices paid after a reminder</dt><dd class="fig">${r.paidCount}</dd></div>
+  <div><dt>Paid on those invoices</dt><dd class="fig">${esc(money(r.paidN, r.cur))}</dd></div>
+</dl>` : '';
+  const held = r && r.waiting && !active ? `<p>${plural(r.waiting, 'reminder')} ${r.waiting === 1 ? 'is' : 'are'} drafted and waiting. Subscribe and you can send ${r.waiting === 1 ? 'it' : 'them'} straight away.</p>` : '';
   return layout({
     title: 'Billing', user, msg, active: 'billing',
     body: `<div class="page-head"><h1>Billing</h1></div><section class="panel panel-narrow">
 ${!enabled ? '<p>Billing isn\'t set up on this server, so every feature is unlocked.</p>'
-  : user.plan === 'active' ? `<p>You're on the <span class="fig">$29</span> monthly plan. Thanks for being a customer.</p><form method="post" action="/billing/portal"><button class="btn btn-quiet">Manage subscription</button></form>`
-  : `<p>${active ? `Your free trial ends in ${plural(daysLeft, 'day')}.` : 'Your free trial has ended. Nudgely still drafts reminders, but won\'t send them until you subscribe.'}</p>
+  : user.plan === 'active' ? `<p>You're on the <span class="fig">$29</span> monthly plan. Thanks for being a customer.</p>${tally}<form method="post" action="/billing/portal"><button class="btn btn-quiet">Manage subscription</button></form>`
+  : `<p>${active ? `Your free trial ends in ${plural(daysLeft, 'day')}.` : 'Your free trial has ended. Nudgely still drafts reminders, but won\'t send them until you subscribe.'}${r && r.sentCount ? ' Here\'s what it has done for you so far.' : ''}</p>
+     ${tally}${held}
      <form method="post" action="/billing/checkout"><button class="btn">Subscribe for $29 a month</button></form>`}
 </section>`,
   });
