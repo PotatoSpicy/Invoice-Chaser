@@ -47,6 +47,7 @@ The default sequence is: 3 days before due, then 1, 7, 14 and 30 days after. Use
 4. **Stripe (customer invoices)**: no app registration is needed. Each user pastes a *restricted* key with read access to Invoices and Customers. An upgrade path is Stripe Connect OAuth.
 5. **Stripe (your $29/mo billing)**: create a $29/month recurring price and set `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID`. Then add a webhook to `{BASE_URL}/billing/webhook` for `checkout.session.completed` and `customer.subscription.*` events, and set `STRIPE_WEBHOOK_SECRET`. Enable the Customer Portal in Stripe settings.
 6. **Deploy**: any Node host with a persistent disk works (Render, Railway, Fly.io, a VPS). Set `NODE_ENV=production` and an `https://` `BASE_URL`.
+7. **Search**: `BASE_URL` also drives canonical URLs, the social preview image (`public/og.png`) and the sitemap, so set it before launch. Then add the site to Google Search Console and Bing Webmaster Tools and submit `{BASE_URL}/sitemap.xml`.
 
 ## Before real customers: production checklist
 

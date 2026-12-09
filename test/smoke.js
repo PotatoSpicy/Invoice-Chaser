@@ -226,6 +226,27 @@ async function req(method, url, form) {
   }
   ok('time zone saved at sign-up and used for "today"');
 
+  // SEO: public pages are described and indexable; app pages are not
+  {
+    const saved = cookie; cookie = '';
+    const home = await req('GET', '/');
+    assert.ok(/<meta name="description" content="[^"]{120,160}">/.test(home.text), 'landing has a 120-160 char description');
+    assert.ok(home.text.includes('"@type":"SoftwareApplication"') && home.text.includes('"@type":"FAQPage"'), 'landing structured data');
+    const tpl = await req('GET', '/payment-reminder-email-templates');
+    assert.strictEqual(tpl.status, 200);
+    assert.strictEqual((tpl.text.match(/<h1/g) || []).length, 1);
+    assert.strictEqual((tpl.text.match(/class="letter tpl-letter"/g) || []).length, 15, '5 steps x 3 tones');
+    { const m = tpl.text.match(/[\s\S]{0,80}(undefined|NaN)[\s\S]{0,40}/); assert.ok(!m, 'templates fully filled in: ' + (m && m[0])); }
+    const robots = await req('GET', '/robots.txt');
+    assert.ok(robots.text.includes('Disallow: /dashboard') && robots.text.includes('Sitemap:'));
+    const map = await req('GET', '/sitemap.xml');
+    assert.ok(map.text.includes('/payment-reminder-email-templates</loc>'));
+    const login = await req('GET', '/login');
+    assert.ok(login.text.includes('<meta name="robots" content="noindex">'), 'login is noindex');
+    cookie = saved;
+  }
+  ok('SEO: descriptions, structured data, templates page, robots.txt, sitemap, noindex');
+
   // Bad login
   cookie = '';
   r = await req('POST', '/login', { email: 'ryan@example.com', password: 'wrong-password' });

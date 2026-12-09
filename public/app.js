@@ -61,3 +61,16 @@ try {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   document.querySelectorAll('[data-detect-tz]').forEach((el) => { el.value = tz; });
 } catch (e) { /* older browsers: the server falls back to UTC */ }
+
+// Templates page: one tone switch for every template, and a copy button on each.
+const tpl = document.querySelector('.tpl');
+if (tpl) {
+  document.querySelectorAll('#tpl-tone input').forEach((r) => r.addEventListener('change', () => { tpl.dataset.tone = r.value; }));
+  document.querySelectorAll('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
+    const letter = btn.closest('.tpl-letter');
+    const text = `Subject: ${letter.querySelector('.tpl-subject').textContent}\n\n${letter.querySelector('.tpl-body').textContent}`;
+    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+    catch (e) { btn.textContent = 'Select the text to copy'; }
+    setTimeout(() => { btn.textContent = 'Copy email'; }, 2000);
+  }));
+}

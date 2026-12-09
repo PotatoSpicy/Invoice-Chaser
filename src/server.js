@@ -19,7 +19,24 @@ const PORT = Number(process.env.PORT || 3000);
 app.disable('x-powered-by');
 app.post('/billing/webhook', express.raw({ type: 'application/json' }), billing.webhook);
 app.use(express.urlencoded({ extended: false, limit: '5mb' }));
-app.use('/static', express.static(path.join(__dirname, '..', 'public')));
+app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: process.env.NODE_ENV === 'production' ? '1d' : 0 }));
+
+// ---------------- Search engines ----------------
+const PUBLIC_PAGES = ['/', '/payment-reminder-email-templates', '/signup'];
+const siteUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+app.get('/robots.txt', (req, res) => {
+  const app = ['/dashboard', '/invoices', '/clients', '/reminders', '/outbox', '/settings', '/billing', '/integrations', '/login'];
+  res.type('text/plain').send(`User-agent: *\n${app.map((p) => `Disallow: ${p}`).join('\n')}\n\nSitemap: ${siteUrl(req)}/sitemap.xml\n`);
+});
+app.get('/sitemap.xml', (req, res) => {
+  const urls = PUBLIC_PAGES.map((p) => `<url><loc>${siteUrl(req)}${p}</loc></url>`).join('');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
+});
+// Signed-in pages, login and errors are never indexed (pages also carry a robots meta tag).
+app.use((req, res, next) => {
+  if (!PUBLIC_PAGES.includes(req.path)) res.setHeader('X-Robots-Tag', 'noindex');
+  next();
+});
 app.use(auth.loadUser);
 // Dates on every page follow the signed-in user's time zone.
 app.use((req, res, next) => withTz(req.user?.timezone, next));
@@ -83,7 +100,23 @@ function demoDrafts() {
   return { sequence, demo: { to: 'Priya Nair, Harbor Dental', company: 'Harbor Dental', invoice: 'INV-2041', amount: '$1,850', drafts } };
 }
 
+// The public templates page: the drafting engine's real output, with placeholders a reader can fill in.
+function reminderTemplates() {
+  const seq = scheduler.DEFAULT_SEQUENCE;
+  const timing = (o) => (o < 0 ? `due in ${-o} days` : `${o} day${o === 1 ? '' : 's'} overdue`);
+  return seq.map((step, i) => ({
+    step,
+    drafts: Object.fromEntries(Object.keys(TONES).map((tone) => [tone, templateDraft({
+      tone_key: tone, firmness_1_to_5: step.firmness, invoice_number: '[invoice number]', amount: '[amount]',
+      due_date: '[due date]', timing: timing(step.offset), client_contact_first_name: '[Name]', client_company: '[client company]',
+      previous_reminders_sent: seq.slice(0, i).map((s) => ({ subject: s.label })),
+      payment_link: '[payment link]', signature: '[Your name]\n[Business name]',
+    })])),
+  }));
+}
+
 app.get('/', (req, res) => (req.user ? res.redirect('/dashboard') : res.send(V.landing(demoDrafts()))));
+app.get('/payment-reminder-email-templates', (req, res) => res.send(V.templatesPage({ templates: reminderTemplates() })));
 app.get('/signup', (req, res) => res.send(V.authForm('signup')));
 app.get('/login', (req, res) => res.send(V.authForm('login')));
 

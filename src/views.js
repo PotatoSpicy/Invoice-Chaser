@@ -114,9 +114,30 @@ const legend = `<ul class="legend">
 // ---------------------------------------------------------------------------
 const NAV = [['dashboard', 'Dashboard'], ['invoices', 'Invoices'], ['clients', 'Clients'], ['outbox', 'Outbox'], ['settings', 'Settings']];
 
-function head(title) {
+const SITE = () => (process.env.BASE_URL || '').replace(/\/$/, '');
+
+// meta: { description, path, noindex, jsonld, fullTitle }. Public pages pass a description and path;
+// app pages are noindex. Canonical and social URLs need BASE_URL, so they're left out without it.
+function head(title, meta = {}) {
+  const site = SITE();
+  const full = meta.fullTitle || `${title} | Nudgely`;
+  const url = site && meta.path ? site + meta.path : '';
+  const tags = [
+    meta.description ? `<meta name="description" content="${esc(meta.description)}">` : '',
+    meta.noindex ? '<meta name="robots" content="noindex">' : '',
+    url ? `<link rel="canonical" href="${esc(url)}">` : '',
+    meta.description && !meta.noindex ? [
+      '<meta property="og:type" content="website">', '<meta property="og:site_name" content="Nudgely">',
+      `<meta property="og:title" content="${esc(full)}">`, `<meta property="og:description" content="${esc(meta.description)}">`,
+      url ? `<meta property="og:url" content="${esc(url)}">` : '',
+      site ? `<meta property="og:image" content="${esc(site)}/static/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">` : '',
+      '<meta name="twitter:card" content="summary_large_image">',
+    ].join('') : '',
+    ...(meta.jsonld || []).map((j) => `<script type="application/ld+json">${json(j)}</script>`),
+  ].filter(Boolean).join('\n');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} | Nudgely</title>${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
+<title>${esc(full)}</title>${tags ? '\n' + tags : ''}
+<meta name="theme-color" content="#e8ecf3">${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
 }
 
 function flashes(msg, err) {
@@ -128,7 +149,7 @@ function layout({ title, user, body, msg, err, banner = '', active = '' }) {
     const count = key === 'dashboard' && user.draftCount ? ` <span class="tab-count" aria-label="${plural(user.draftCount, 'reminder')} to review">${user.draftCount}</span>` : '';
     return `<a class="tab${active === key ? ' is-active' : ''}" href="/${key}"${active === key ? ' aria-current="page"' : ''}>${name}${count}</a>`;
   }).join('');
-  return `${head(title)}<body class="app">
+  return `${head(title, { noindex: true })}<body class="app">
 <a class="skip" href="#main">Skip to content</a>
 <header class="masthead">
   <a class="wordmark" href="/dashboard">Nudgely</a>
@@ -140,22 +161,42 @@ function layout({ title, user, body, msg, err, banner = '', active = '' }) {
 <script src="/static/app.js"></script></body></html>`;
 }
 
-function publicLayout({ title, body, msg, err, bodyClass = '' }) {
-  return `${head(title)}<body class="public ${bodyClass}">
-<header class="pub-head"><a class="wordmark" href="/">Nudgely</a><nav class="pub-nav"><a href="/login">Log in</a><a class="btn btn-small" href="/signup">Start free trial</a></nav></header>
-${flashes(msg, err)}${body}
-<footer class="pub-foot"><span>Nudgely sends payment reminders for freelancers and small agencies.</span><a href="/signup">Create an account</a></footer>
+function publicLayout({ title, body, msg, err, bodyClass = '', meta = {} }) {
+  return `${head(title, meta)}<body class="public ${bodyClass}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="pub-head"><a class="wordmark" href="/">Nudgely</a><nav class="pub-nav" aria-label="Main"><a href="/payment-reminder-email-templates">Email templates</a><a href="/login">Log in</a><a class="btn btn-small" href="/signup">Start free trial</a></nav></header>
+<main id="main">${flashes(msg, err)}${body}</main>
+<footer class="pub-foot"><span>Nudgely sends payment reminders for freelancers and small agencies.</span><nav class="foot-nav" aria-label="Footer"><a href="/payment-reminder-email-templates">Payment reminder email templates</a><a href="/signup">Create an account</a></nav></footer>
 <script src="/static/app.js"></script></body></html>`;
 }
 
 // ---------------------------------------------------------------------------
 // Public pages
 // ---------------------------------------------------------------------------
+const FAQ = [
+  ["Will my clients know it's automated?", 'Each email goes out under your business name and replies land in your own inbox. You read every draft before it sends, unless you switch on auto-send.'],
+  ['What happens when a client pays?', 'Invoices paid in Stripe, QuickBooks or Xero drop out at the next sync and their reminders stop. For CSV invoices, mark them paid in one click.'],
+  ['What happens when the trial ends?', "Nothing is charged, because there's no card on file. Nudgely keeps drafting reminders but holds them until you subscribe."],
+  ['Can I cancel?', 'Yes, any time from the Billing page. You keep access until the end of the month you paid for.'],
+];
+
 function landing({ sequence, demo }) {
   const first = demo.drafts.warm[0];
   return publicLayout({
-    title: 'Chase late invoices without writing the awkward email',
+    title: 'Automatic invoice reminders for freelancers',
     bodyClass: 'landing',
+    meta: {
+      path: '/',
+      fullTitle: 'Automatic invoice reminders for freelancers | Nudgely',
+      description: 'Nudgely chases late invoices for you. It drafts polite payment reminders in your tone from Stripe, QuickBooks, Xero or a CSV, and stops when they pay.',
+      jsonld: [
+        { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Nudgely', applicationCategory: 'BusinessApplication', operatingSystem: 'Web',
+          description: 'Automatic, polite payment reminders for freelancers and small agencies.',
+          offers: { '@type': 'Offer', price: '29.00', priceCurrency: 'USD', description: 'Monthly subscription with a 14-day free trial' } },
+        { '@context': 'https://schema.org', '@type': 'FAQPage',
+          mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
+      ],
+    },
     body: `<section class="hero">
   <div class="hero-copy">
     <h1>Chase late invoices without writing the awkward email.</h1>
@@ -196,17 +237,69 @@ function landing({ sequence, demo }) {
     <p class="payback">That's less than 2% of one ${esc(demo.amount)} invoice like <span class="nowrap">${esc(demo.invoice)}</span>. Credit-control software for finance departments usually starts around $250 a month.</p>
     <p class="hero-actions"><a class="btn" href="/signup">Start a 14-day free trial</a><span class="quiet">No card needed to start.</span></p>
   </div>
-  <dl class="faq">
-    <dt>Will my clients know it's automated?</dt>
-    <dd>Each email goes out under your business name and replies land in your own inbox. You read every draft before it sends, unless you switch on auto-send.</dd>
-    <dt>What happens when a client pays?</dt>
-    <dd>Invoices paid in Stripe, QuickBooks or Xero drop out at the next sync and their reminders stop. For CSV invoices, mark them paid in one click.</dd>
-    <dt>What happens when the trial ends?</dt>
-    <dd>Nothing is charged, because there's no card on file. Nudgely keeps drafting reminders but holds them until you subscribe.</dd>
-    <dt>Can I cancel?</dt>
-    <dd>Yes, any time from the Billing page. You keep access until the end of the month you paid for.</dd>
-  </dl>
+  <dl class="faq">${FAQ.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join('')}</dl>
 </section>`,
+  });
+}
+
+// The free templates page: the drafting engine's own output, for the "payment reminder email template" searches.
+const STEP_TIPS = [
+  "A heads-up before the due date isn't chasing. It gives your client's accounts team time to schedule the payment, and catches a lost invoice while there's still time.",
+  'Assume it slipped. In the first few days, a late invoice is usually sitting in someone\'s inbox, so keep it light and make it easy to reply.',
+  'Ask a question. "When can I expect payment?" asks for a reply, which a statement that the invoice is overdue doesn\'t.',
+  "Mention that you've written before, and ask for a date. If the person you're emailing doesn't pay invoices themselves, ask who does.",
+  'Be clear, not threatening. Ask for payment or a firm date, and only mention late fees if your contract includes them.',
+];
+
+function templatesPage({ templates }) {
+  const sequence = templates.map((t) => t.step);
+  const when = (o) => (o === 0 ? 'on the due date' : o < 0 ? `${plural(-o, 'day')} before the due date` : `${plural(o, 'day')} after the due date`);
+  const steps = templates.map(({ step, drafts }, i) => `<section class="tpl-step" aria-labelledby="tpl-${i}">
+  <h2 id="tpl-${i}">${esc(step.label)}, ${esc(when(step.offset))}</h2>
+  <p class="tpl-tip">${esc(STEP_TIPS[i] || '')}</p>
+  ${Object.entries(drafts).map(([tone, d]) => `<article class="letter tpl-letter" data-tone="${tone}">
+    <dl class="letter-head"><dt>Subject</dt><dd class="tpl-subject">${esc(d.subject)}</dd></dl>
+    <div class="letter-body tpl-body">${esc(d.body)}</div>
+    <div class="letter-actions"><button type="button" class="btn btn-small btn-quiet" data-copy>Copy email</button></div>
+  </article>`).join('')}
+</section>`).join('');
+  return publicLayout({
+    title: 'Payment reminder email templates',
+    bodyClass: 'templates',
+    meta: {
+      path: '/payment-reminder-email-templates',
+      fullTitle: 'Payment reminder email templates for late invoices | Nudgely',
+      description: 'Free payment reminder email templates for every stage of a late invoice, from a friendly heads-up to a final reminder. Warm, neutral and direct versions.',
+    },
+    body: `<div class="tpl" data-tone="warm">
+<header class="tpl-head">
+  <h1>Payment reminder email templates for late invoices</h1>
+  <p class="lede">Five polite emails to send when a client hasn't paid an invoice, from a heads-up before the due date to a final reminder a month later. Each one comes in three tones. Copy one, fill in the brackets, and send it.</p>
+  <fieldset class="seg" id="tpl-tone">
+    <legend>Tone</legend>
+    ${['warm', 'neutral', 'direct'].map((t, i) => `<label><input type="radio" name="tpl-tone" value="${t}"${i === 0 ? ' checked' : ''}><span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}
+  </fieldset>
+</header>
+<figure class="trail-band tpl-trail">
+  <figcaption>When to send each reminder, counted from the invoice's due date.</figcaption>
+  ${trailSvg({ sequence, label: 'When to send each payment reminder' })}
+</figure>
+${steps}
+<section class="tpl-step tpl-how" aria-labelledby="tpl-how">
+  <h2 id="tpl-how">How to ask a client for payment politely</h2>
+  <ul>
+    <li><strong>Put the invoice number in the subject line</strong>, so the email is easy to find and forward to whoever pays.</li>
+    <li><strong>Include the amount, the due date and a way to pay</strong>, every time. Each email should work on its own.</li>
+    <li><strong>Get firmer one step at a time.</strong> A first email should never read like a final notice.</li>
+    <li><strong>Stop as soon as they pay.</strong> A reminder after payment is the fastest way to sour a good client.</li>
+  </ul>
+</section>
+<section class="tpl-cta">
+  <h2>Let Nudgely send these for you</h2>
+  <p>Nudgely watches your unpaid invoices in Stripe, QuickBooks, Xero or a CSV. It writes each reminder in the tone you use with that client and sends it on the right day. It stops the day they pay.</p>
+  <a class="btn" href="/signup">Start a 14-day free trial</a>
+</section>
+</div>`,
   });
 }
 
@@ -215,6 +308,7 @@ function authForm(kind, { err, email = '' } = {}) {
   return publicLayout({
     title: signup ? 'Create your account' : 'Log in',
     bodyClass: 'auth',
+    meta: signup ? { path: '/signup', description: 'Start a 14-day free trial of Nudgely. Connect Stripe, QuickBooks, Xero or a CSV and let it draft polite payment reminders. No card needed.' } : { noindex: true },
     err,
     body: `<section class="auth-sheet">
 <h1>${signup ? 'Create your account' : 'Log in to Nudgely'}</h1>
@@ -441,7 +535,7 @@ ${!enabled ? '<p>Billing isn\'t set up on this server, so every feature is unloc
 
 function errorPage(user, statusCode, message) {
   const body = `<section class="empty"><h1>${statusCode === 404 ? "This page doesn't exist" : 'Something went wrong'}</h1><p>${esc(message)}</p><a class="btn" href="/">Go to the start</a></section>`;
-  return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', body: `<main class="auth-sheet">${body}</main>` });
+  return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', meta: { noindex: true }, body: `<div class="auth-sheet">${body}</div>` });
 }
 
-module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg };
+module.exports = { esc, layout, landing, templatesPage, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg };
