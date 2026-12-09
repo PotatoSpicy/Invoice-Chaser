@@ -68,8 +68,11 @@ async function sendReminder(reminderId) {
     return db.update('reminders', r.id, { status: 'sent', sentAt: new Date().toISOString(), provider: out.provider, messageId: out.messageId, error: null });
   } catch (e) {
     console.error('[mail] send failed:', e.message);
-    return db.update('reminders', r.id, { status: 'failed', error: e.message });
+    return db.update('reminders', r.id, { status: 'failed', error: e.message, attempts: (r.attempts || 0) + 1 });
   }
 }
 
-module.exports = { sendReminder, emailMode };
+// Automatic tries per reminder (first send plus hourly retries) before it waits for the user.
+const MAX_ATTEMPTS = 3;
+
+module.exports = { sendReminder, emailMode, MAX_ATTEMPTS };

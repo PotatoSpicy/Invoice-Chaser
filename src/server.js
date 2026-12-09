@@ -10,7 +10,7 @@ const integrations = require('./integrations');
 const { importCsv, upsertInvoice, parseAmount } = require('./importer');
 const { sendReminder, emailMode } = require('./mailer');
 const { draftReminder, templateDraft, buildContext, money, TONES } = require('./ai');
-const { today, addDays, daysBetween, normalizeDate, pretty } = require('./dates');
+const { today, addDays, daysBetween, normalizeDate, pretty, withTz, validTz } = require('./dates');
 const { consumeState } = require('./integrations/oauth');
 
 const app = express();
@@ -21,6 +21,8 @@ app.post('/billing/webhook', express.raw({ type: 'application/json' }), billing.
 app.use(express.urlencoded({ extended: false, limit: '5mb' }));
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
 app.use(auth.loadUser);
+// Dates on every page follow the signed-in user's time zone.
+app.use((req, res, next) => withTz(req.user?.timezone, next));
 app.use((req, res, next) => {
   if (req.user) req.user = { ...req.user, draftCount: db.all('reminders', (r) => r.userId === req.user.id && r.status === 'draft').length };
   next();
@@ -94,7 +96,7 @@ app.post('/signup', async (req, res) => {
   const user = db.insert('users', {
     email, name, passHash: await auth.hashPassword(password),
     businessName: String(req.body.businessName || '').trim(), fromName: '', replyTo: '', signature: '',
-    autoSend: false, sequence: scheduler.DEFAULT_SEQUENCE, plan: 'trial',
+    autoSend: false, sequence: scheduler.DEFAULT_SEQUENCE, plan: 'trial', timezone: validTz(req.body.timezone) || '',
     trialEndsAt: new Date(Date.now() + Number(process.env.TRIAL_DAYS || 14) * 864e5).toISOString(),
   });
   auth.startSession(res, user.id);
@@ -107,6 +109,8 @@ app.post('/login', async (req, res) => {
   if (!user || !(await auth.checkPassword(String(req.body.password || ''), user.passHash))) {
     return res.send(V.authForm('login', { err: 'Email or password is incorrect.', email }));
   }
+  // Accounts created before time zones existed pick theirs up from the browser.
+  if (!user.timezone && validTz(req.body.timezone)) db.update('users', user.id, { timezone: req.body.timezone });
   auth.startSession(res, user.id);
   res.redirect('/dashboard');
 });
@@ -122,7 +126,7 @@ app.get('/dashboard', requireUser, (req, res) => {
   const since = addDays(today(), -30);
   const recovered = db.all('invoices', (i) => i.userId === u.id && i.status === 'paid' && (i.paidAt || '').slice(0, 10) >= since
     && db.find('reminders', (r) => r.invoiceId === i.id && r.status === 'sent'));
-  const drafts = db.all('reminders', (r) => r.userId === u.id && r.status === 'draft').map((r) => {
+  const drafts = db.all('reminders', (r) => r.userId === u.id && (r.status === 'draft' || r.status === 'failed')).map((r) => {
     const inv = db.get('invoices', r.invoiceId);
     return { ...r, clientName: clientName(inv.clientId), invoiceNumber: inv.number };
   });
@@ -196,7 +200,7 @@ app.get('/invoices/:id', requireUser, (req, res) => {
   const next = scheduler.nextStepDate(req.user, inv);
   const short = (d) => pretty(d).replace(/, \d{4}$/, '');
   const stepStates = sequence.map((s, i) => {
-    const r = reminders.find((x) => x.step === i && !x.manual);
+    const r = reminders.find((x) => !x.manual && scheduler.reminderOffset(x, sequence) === s.offset);
     const date = addDays(inv.dueDate, s.offset);
     if (r?.status === 'sent') return { state: 'sent', note: `Sent ${short(r.sentAt.slice(0, 10))}` };
     if (r) return { state: r.status, note: { draft: 'Waiting for review', skipped: 'Skipped', failed: 'Not sent' }[r.status] };
@@ -248,7 +252,7 @@ app.post('/invoices/:id/draft-now', requireUser, async (req, res) => {
   const idx = Math.max(0, scheduler.currentStep(seq, inv.dueDate));
   const history = db.all('reminders', (r) => r.invoiceId === inv.id && r.status === 'sent');
   const d = await draftReminder({ user: req.user, client, invoice: inv, step: seq[idx], history });
-  const r = db.insert('reminders', { userId: req.user.id, invoiceId: inv.id, clientId: client.id, step: idx, stepLabel: `${seq[idx].label} (manual)`, status: 'draft', subject: d.subject, body: d.body, aiGenerated: d.aiGenerated, scheduledFor: today(), manual: true });
+  const r = db.insert('reminders', { userId: req.user.id, invoiceId: inv.id, clientId: client.id, step: idx, offset: seq[idx].offset, stepLabel: `${seq[idx].label} (manual)`, status: 'draft', subject: d.subject, body: d.body, aiGenerated: d.aiGenerated, scheduledFor: today(), manual: true });
   res.redirect(`/reminders/${r.id}`);
 });
 
@@ -304,7 +308,7 @@ app.post('/reminders/:id', requireUser, async (req, res) => {
     const inv = db.get('invoices', r.invoiceId);
     const seq = req.user.sequence || scheduler.DEFAULT_SEQUENCE;
     const history = db.all('reminders', (x) => x.invoiceId === inv.id && x.status === 'sent');
-    const d = await draftReminder({ user: req.user, client: db.get('clients', inv.clientId), invoice: inv, step: seq[Math.min(r.step, seq.length - 1)], history });
+    const d = await draftReminder({ user: req.user, client: db.get('clients', inv.clientId), invoice: inv, step: seq.find((s) => s.offset === scheduler.reminderOffset(r, seq)) || seq[Math.min(r.step, seq.length - 1)], history });
     db.update('reminders', r.id, { subject: d.subject, body: d.body, aiGenerated: d.aiGenerated, status: 'draft' });
     return back(res, `/reminders/${r.id}`, 'Rewritten.');
   }
@@ -335,6 +339,7 @@ app.post('/settings', requireUser, (req, res) => {
   db.update('users', req.user.id, {
     name: s(b.name), businessName: s(b.businessName), fromName: s(b.fromName), replyTo: s(b.replyTo).toLowerCase(),
     signature: s(b.signature, 500), autoSend: b.autoSend === 'on',
+    ...(b.timezone !== undefined ? { timezone: validTz(s(b.timezone, 80)) || '' } : {}),
   });
   back(res, '/settings', 'Settings saved.');
 });

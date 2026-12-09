@@ -55,3 +55,9 @@ document.querySelectorAll('form').forEach((form) => {
   });
   document.querySelectorAll('#demo-tone input').forEach((r) => r.addEventListener('change', () => { tone = r.value; render(); }));
 })();
+
+// Send the browser's time zone with sign-up and login, so reminders follow the user's calendar day.
+try {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  document.querySelectorAll('[data-detect-tz]').forEach((el) => { el.value = tz; });
+} catch (e) { /* older browsers: the server falls back to UTC */ }

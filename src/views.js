@@ -4,6 +4,7 @@ const { money } = require('./ai');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+const timeZones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,6 +16,13 @@ const STATUS = {
 };
 const status = (s) => `<span class="status s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 const fig = (amount, cur) => `<span class="fig">${esc(money(amount, cur))}</span>`;
+
+// Delivery errors in words a user can act on; the raw text stays in the tooltip.
+function sendError(e) {
+  if (!e) return 'delivery failed';
+  if (/ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|timed? ?out/i.test(e)) return "couldn't reach the email service. Try again in a few minutes";
+  return e;
+}
 
 function dayText(d) {
   if (d === 0) return 'On the due date';
@@ -215,6 +223,7 @@ function authForm(kind, { err, email = '' } = {}) {
   ${signup ? '<label>Your name<input name="name" autocomplete="name" required></label><label><span>Business name <span class="opt">optional</span></span><input name="businessName" autocomplete="organization"></label>' : ''}
   <label>Email<input type="email" name="email" value="${esc(email)}" autocomplete="email" required></label>
   <label><span>Password${signup ? ' <span class="opt">8 characters or more</span></span>' : ''}<input type="password" name="password" minlength="8" autocomplete="${signup ? 'new-password' : 'current-password'}" required></label>
+  <input type="hidden" name="timezone" data-detect-tz>
   <button class="btn">${signup ? 'Create account' : 'Log in'}</button>
 </form>
 <p class="quiet">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New to Nudgely? <a href="/signup">Create an account</a>'}</p>
@@ -225,15 +234,17 @@ function authForm(kind, { err, email = '' } = {}) {
 // ---------------------------------------------------------------------------
 // App pages
 // ---------------------------------------------------------------------------
-function dashboard({ user, summary, sequence, points, drafts, upcoming, recent, emailMode, banner, msg, err }) {
+function dashboard({ user, summary, sequence, points, drafts: allDrafts, upcoming, recent, emailMode, banner, msg, err }) {
   const firstName = (user.name || '').split(' ')[0];
   const sentence = summary.openCount
     ? `You're owed ${fig(summary.outstandingN, summary.cur)} across ${plural(summary.openCount, 'invoice')}.${summary.overdueN > 0 ? ` ${fig(summary.overdueN, summary.cur)} of that is overdue.` : ' None of it is overdue yet.'}`
     : 'No unpaid invoices right now.';
-  const draftRows = drafts.map((r) => `<li class="draft">
+  const failed = allDrafts.filter((r) => r.status === 'failed');
+  const drafts = allDrafts.filter((r) => r.status !== 'failed');
+  const draftRows = [...failed, ...drafts].map((r) => `<li class="draft${r.status === 'failed' ? ' draft-failed' : ''}">
     <a class="draft-main" href="/reminders/${r.id}"><span class="draft-who">${esc(r.clientName)}, ${esc(r.invoiceNumber)}</span><span class="draft-subj">${esc(r.subject)}</span></a>
-    <span class="draft-step">${esc(r.stepLabel)}</span>
-    <form method="post" action="/reminders/${r.id}/send"><button class="btn btn-small">Send</button></form></li>`).join('');
+    <span class="draft-step"${r.status === 'failed' ? ` title="${esc(r.error || '')}"` : ''}>${r.status === 'failed' ? `Not sent: ${esc(sendError(r.error))}` : esc(r.stepLabel)}</span>
+    <form method="post" action="/reminders/${r.id}/send"><button class="btn btn-small">${r.status === 'failed' ? 'Try again' : 'Send'}</button></form></li>`).join('');
   return layout({
     title: 'Dashboard', user, banner, msg, err, active: 'dashboard',
     body: `<div class="page-head">
@@ -245,7 +256,7 @@ ${points.length ? `<figure class="trail-fig">${trailSvg({ sequence, points, labe
     : `<div class="empty"><p>Add your unpaid invoices and they'll appear here on your reminder sequence.</p><a class="btn" href="/invoices">Add invoices</a></div>`}
 <section class="review">
   <h2>Waiting for your review</h2>
-  ${drafts.length ? `<ul class="drafts">${draftRows}</ul><form method="post" action="/reminders/send-all"><button class="btn">Send all ${drafts.length}</button></form>`
+  ${failed.length || drafts.length ? `<ul class="drafts">${draftRows}</ul>${drafts.length ? `<form method="post" action="/reminders/send-all"><button class="btn">Send all ${drafts.length}</button></form>` : ''}`
     : `<p class="quiet">${user.autoSend ? 'Auto-send is on, so reminders go out as soon as they are written.' : 'Nothing to review. New drafts show up here on the day a reminder is due.'}</p>`}
 </section>
 <div class="cols">
@@ -392,6 +403,8 @@ function settingsPage({ user, sequence, integrations, emailMode, msg, err }) {
   <div class="fields"><label>Your name<input name="name" value="${esc(user.name)}"></label><label>Business name<input name="businessName" value="${esc(user.businessName)}"></label></div>
   <div class="fields"><label>Name shown on emails<input name="fromName" value="${esc(user.fromName)}" placeholder="${esc(user.name)}"></label><label>Replies go to<input type="email" name="replyTo" value="${esc(user.replyTo)}" placeholder="${esc(user.email)}"></label></div>
   <label>Signature<textarea name="signature" rows="3" placeholder="${esc(user.name)}">${esc(user.signature)}</textarea></label>
+  <label><span>Time zone <span class="opt">reminders are written on your calendar day</span></span><select name="timezone">
+    <option value="">UTC</option>${timeZones.map((z) => `<option${z === user.timezone ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
   <label class="check"><input type="checkbox" name="autoSend" ${user.autoSend ? 'checked' : ''}> Send reminders automatically, without waiting for my review</label>
   <p class="quiet">${emailMode === 'preview' ? 'Email is in preview mode: reminders go to your Outbox only.' : `Email is sent through ${esc(emailMode === 'smtp' ? 'your SMTP server' : 'Resend')}.`}</p>
   <button class="btn">Save settings</button></form></section>`,

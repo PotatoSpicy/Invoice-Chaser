@@ -34,6 +34,10 @@ The default sequence is: 3 days before due, then 1, 7, 14 and 30 days after. Use
 - Drafts wait on the dashboard for approval unless the user turns on **Auto-send**.
 - Replies go to the user's own email (Reply-To), not to the app.
 - Users can pause reminders per invoice or per client.
+- Only one engine run per user happens at a time, and each reminder is claimed before it's sent, so a client never gets the same email twice.
+- A failed send is retried on the next run when auto-send is on, up to 3 attempts. Failed reminders also show on the dashboard with **Try again**.
+- Reminders are matched to steps by their timing (days from due), so editing the sequence never stalls or repeats a reminder.
+- "Today" is the user's own calendar day. The time zone is taken from the browser at sign-up and can be changed under Settings.
 
 ## Steps that need a human
 
