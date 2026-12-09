@@ -1,0 +1,5 @@
+invoice_number,client,email,contact,amount,currency,issue_date,due_date,payment_link
+INV-1001,Northwind Studio,ap@northwind.example,Dana Lee,2400.00,USD,2026-10-15,2026-11-14,https://pay.example.com/inv-1001
+INV-1002,Bluebird Bakery,owner@bluebird.example,Sam Ortiz,850.00,USD,2026-11-20,2026-12-05,
+INV-1003,"Acme Widgets, Inc.",billing@acme.example,,3200.00,USD,2026-11-28,2026-12-12,
+INV-1004,Harbor Dental,office@harbordental.example,Priya,640.00,USD,2026-12-01,2026-12-31,

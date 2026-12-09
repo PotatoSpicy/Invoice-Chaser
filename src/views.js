@@ -1,0 +1,414 @@
+// Server-rendered HTML views. Every dynamic value goes through esc().
+const { pretty, daysBetween, today } = require('./dates');
+const { money } = require('./ai');
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">`;
+
+const STATUS = {
+  open: 'Open', paid: 'Paid', draft: 'Waiting for review', sent: 'Sent', skipped: 'Skipped', failed: 'Not sent',
+  paused: 'Paused', connected: 'Connected', overdue: 'Overdue', upcoming: 'Not due yet',
+};
+const status = (s) => `<span class="status s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const fig = (amount, cur) => `<span class="fig">${esc(money(amount, cur))}</span>`;
+
+function dayText(d) {
+  if (d === 0) return 'On the due date';
+  return d < 0 ? `${plural(-d, 'day')} before` : `${plural(d, 'day')} after`;
+}
+
+function dueLabel(inv) {
+  if (inv.status !== 'open') return esc(inv.closedNote || 'Paid');
+  const d = daysBetween(inv.dueDate, today());
+  if (d < 0) return `Due in ${plural(-d, 'day')}`;
+  if (d === 0) return 'Due today';
+  return `<span class="late">${plural(d, 'day')} overdue</span>`;
+}
+
+// ---------------------------------------------------------------------------
+// The sequence diagram: steps are evenly spaced along the axis (it's a sequence,
+// not a calendar); each invoice is plotted by interpolating its days-from-due
+// between the neighbouring steps.
+// ---------------------------------------------------------------------------
+function trailSvg({ sequence, points = [], stepStates = null, interactive = false, label }) {
+  const W = 1000, padL = 34, padR = 34, span = W - padL - padR;
+  const n = sequence.length;
+  const unit = span / (n + 0.8);
+  const offs = sequence.map((s) => s.offset);
+  const lead = offs[0] - 7, tail = offs[n - 1] + 30;
+  const anchors = [[lead, padL], ...offs.map((o, i) => [o, padL + unit * (0.5 + i)]), [tail, padL + span]];
+  const xOf = (d) => {
+    const v = Math.max(lead, Math.min(tail, d));
+    for (let i = 1; i < anchors.length; i++) {
+      const [d0, x0] = anchors[i - 1], [d1, x1] = anchors[i];
+      if (v <= d1) return d1 === d0 ? x1 : x0 + ((v - d0) / (d1 - d0)) * (x1 - x0);
+    }
+    return padL + span;
+  };
+
+  // Stack points that would overlap into lanes.
+  const maxAmt = Math.max(1, ...points.map((p) => p.amount));
+  const placed = points.map((p) => ({ ...p, x: xOf(p.days), r: 5 + 7 * Math.sqrt(p.amount / maxAmt) })).sort((a, b) => a.x - b.x);
+  const laneEnds = [];
+  for (const p of placed) {
+    let lane = laneEnds.findIndex((end) => end < p.x - p.r - 3);
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(0); }
+    laneEnds[lane] = p.x + p.r;
+    p.lane = lane;
+  }
+  const lanes = Math.max(laneEnds.length, interactive ? 1 : 0);
+  const LANE = 28, top = 40;
+  const axisY = top + lanes * LANE + (lanes ? 12 : 4);
+  const H = axisY + (stepStates ? 82 : 64);
+
+  const dueX = xOf(0);
+  let out = `<svg class="trail${interactive ? ' trail-demo' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label || 'Reminder sequence')}">`;
+  out += `<line class="axis" x1="${padL}" x2="${padL + span}" y1="${axisY}" y2="${axisY}"/>`;
+  out += `<line class="due" x1="${dueX}" x2="${dueX}" y1="16" y2="${axisY}"/><text class="due-label" x="${dueX + 6}" y="24">Due date</text>`;
+  out += `<text class="end-label" x="${padL + span}" y="${axisY + 30}" text-anchor="end">later</text>`;
+
+  sequence.forEach((s, i) => {
+    const x = anchors[i + 1][1];
+    const st = stepStates ? stepStates[i] : null;
+    const cls = `step${st ? ' st-' + st.state : ''}`;
+    const name = s.label.length > 26 ? s.label.slice(0, 25) + '…' : s.label;
+    const attrs = interactive ? ` tabindex="0" role="button" aria-pressed="${i === 0}" data-step="${i}" aria-label="${esc(s.label)}, ${esc(dayText(s.offset))} the due date"` : '';
+    out += `<g class="${cls}" style="--i:${i}"${attrs}>`;
+    if (interactive) out += `<rect class="hit" x="${x - unit / 2 + 4}" y="${axisY - 26}" width="${unit - 8}" height="${H - axisY + 22}" rx="8"/>`;
+    out += `<circle class="mark" cx="${x}" cy="${axisY}" r="8"/>`;
+    out += `<text class="step-name" x="${x}" y="${axisY + 30}" text-anchor="middle">${esc(name)}<title>${esc(s.label)}</title></text>`;
+    out += `<text class="step-day" x="${x}" y="${axisY + 48}" text-anchor="middle">${esc(dayText(s.offset))}</text>`;
+    if (st && st.note) out += `<text class="step-note" x="${x}" y="${axisY + 66}" text-anchor="middle">${esc(st.note)}</text>`;
+    out += `</g>`;
+  });
+
+  for (const p of placed) {
+    const y = axisY - 20 - p.lane * LANE;
+    out += `<a href="${esc(p.href)}" class="pt pt-${esc(p.state)}"><circle cx="${p.x}" cy="${y}" r="${p.r}"/><title>${esc(p.title)}</title></a>`;
+  }
+  if (interactive) out += `<g class="traveler" style="transform: translateX(${anchors[1][1]}px)"><circle cx="0" cy="${axisY - 20}" r="11"/></g>`;
+  return out + '</svg>';
+}
+
+const legend = `<ul class="legend">
+  <li><i class="k k-draft"></i>Reminder waiting for your review</li>
+  <li><i class="k k-overdue"></i>Overdue</li>
+  <li><i class="k k-upcoming"></i>Not due yet</li>
+  <li><i class="k k-paused"></i>Reminders paused</li>
+</ul>`;
+
+// ---------------------------------------------------------------------------
+// Layouts
+// ---------------------------------------------------------------------------
+const NAV = [['dashboard', 'Dashboard'], ['invoices', 'Invoices'], ['clients', 'Clients'], ['outbox', 'Outbox'], ['settings', 'Settings']];
+
+function head(title) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} | Nudgely</title>${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
+}
+
+function flashes(msg, err) {
+  return `${msg ? `<p class="flash flash-ok" role="status">${esc(msg)}</p>` : ''}${err ? `<p class="flash flash-err" role="alert">${esc(err)}</p>` : ''}`;
+}
+
+function layout({ title, user, body, msg, err, banner = '', active = '' }) {
+  const tabs = NAV.map(([key, name]) => {
+    const count = key === 'dashboard' && user.draftCount ? ` <span class="tab-count" aria-label="${plural(user.draftCount, 'reminder')} to review">${user.draftCount}</span>` : '';
+    return `<a class="tab${active === key ? ' is-active' : ''}" href="/${key}"${active === key ? ' aria-current="page"' : ''}>${name}${count}</a>`;
+  }).join('');
+  return `${head(title)}<body class="app">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <a class="wordmark" href="/dashboard">Nudgely</a>
+  <div class="account"><a href="/billing"${active === 'billing' ? ' aria-current="page"' : ''}>Billing</a>
+  <form method="post" action="/logout"><button class="linkish">Log out</button></form></div>
+  <nav class="tabs" aria-label="Main">${tabs}</nav>
+</header>
+<main id="main" class="sheet">${banner}${flashes(msg, err)}${body}</main>
+<script src="/static/app.js"></script></body></html>`;
+}
+
+function publicLayout({ title, body, msg, err, bodyClass = '' }) {
+  return `${head(title)}<body class="public ${bodyClass}">
+<header class="pub-head"><a class="wordmark" href="/">Nudgely</a><nav class="pub-nav"><a href="/login">Log in</a><a class="btn btn-small" href="/signup">Start free trial</a></nav></header>
+${flashes(msg, err)}${body}
+<footer class="pub-foot"><span>Nudgely sends payment reminders for freelancers and small agencies.</span><a href="/signup">Create an account</a></footer>
+<script src="/static/app.js"></script></body></html>`;
+}
+
+// ---------------------------------------------------------------------------
+// Public pages
+// ---------------------------------------------------------------------------
+function landing({ sequence, demo }) {
+  const first = demo.drafts.warm[0];
+  return publicLayout({
+    title: 'Chase late invoices without writing the awkward email',
+    bodyClass: 'landing',
+    body: `<section class="hero">
+  <div class="hero-copy">
+    <h1>Chase late invoices without writing the awkward email.</h1>
+    <p class="lede">Nudgely watches your unpaid invoices and drafts each reminder in the tone you use with that client. You approve it, it sends, and it stops the day they pay.</p>
+    <p class="hero-actions"><a class="btn" href="/signup">Start a 14-day free trial</a><span class="quiet">No card needed. Works with Stripe, QuickBooks, Xero or a CSV.</span></p>
+  </div>
+  <figure class="demo" aria-labelledby="demo-caption">
+    <div class="letter" aria-live="polite">
+      <dl class="letter-head">
+        <dt>To</dt><dd>${esc(demo.to)}</dd>
+        <dt>Subject</dt><dd id="demo-subject">${esc(first.subject)}</dd>
+      </dl>
+      <div class="letter-body" id="demo-body">${esc(first.body)}</div>
+    </div>
+    <fieldset class="seg" id="demo-tone">
+      <legend>How do you talk to ${esc(demo.company)}?</legend>
+      ${['warm', 'neutral', 'direct'].map((t, i) => `<label><input type="radio" name="tone" value="${t}"${i === 0 ? ' checked' : ''}><span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}
+    </fieldset>
+  </figure>
+</section>
+<section class="trail-band">
+  <figcaption id="demo-caption">Every unpaid invoice moves along a reminder sequence. Choose a step to read the email Nudgely would draft for ${esc(demo.invoice)}, a ${esc(demo.amount)} invoice.</figcaption>
+  ${trailSvg({ sequence, interactive: true, label: 'Reminder sequence. Choose a step to preview its email.' })}
+</section>
+<script type="application/json" id="demo-data">${json(demo.drafts)}</script>
+<section class="how">
+  <h2>How it works</h2>
+  <ol class="how-steps">
+    <li><h3>Bring in your invoices</h3><p>Connect Stripe, QuickBooks or Xero, or upload a CSV from any invoicing tool. Paid invoices drop out on their own.</p></li>
+    <li><h3>Tell it how you talk to each client</h3><p>Warm for the long-time client, direct for the one who needs it. Add notes like "AP pays on the 15th" and every draft takes them into account.</p></li>
+    <li><h3>Review and send</h3><p>Drafts wait for your OK, or switch on auto-send. A first email is never a final notice, and replies come straight to your inbox.</p></li>
+  </ol>
+</section>
+<section class="price">
+  <h2>One price for everyone: <span class="fig">$29</span> a month</h2>
+  <p>Unlimited invoices and clients, built for freelancers and teams of 2 to 15. Credit-control software made for finance departments usually starts around $250 a month.</p>
+  <a class="btn" href="/signup">Start a 14-day free trial</a>
+</section>`,
+  });
+}
+
+function authForm(kind, { err, email = '' } = {}) {
+  const signup = kind === 'signup';
+  return publicLayout({
+    title: signup ? 'Create your account' : 'Log in',
+    bodyClass: 'auth',
+    err,
+    body: `<section class="auth-sheet">
+<h1>${signup ? 'Create your account' : 'Log in to Nudgely'}</h1>
+<p class="quiet">${signup ? 'Your 14-day trial starts now. No card needed.' : 'Pick up where your reminders left off.'}</p>
+<form method="post" action="/${kind}" class="form">
+  ${signup ? '<label>Your name<input name="name" autocomplete="name" required></label><label><span>Business name <span class="opt">optional</span></span><input name="businessName" autocomplete="organization"></label>' : ''}
+  <label>Email<input type="email" name="email" value="${esc(email)}" autocomplete="email" required></label>
+  <label><span>Password${signup ? ' <span class="opt">8 characters or more</span></span>' : ''}<input type="password" name="password" minlength="8" autocomplete="${signup ? 'new-password' : 'current-password'}" required></label>
+  <button class="btn">${signup ? 'Create account' : 'Log in'}</button>
+</form>
+<p class="quiet">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New to Nudgely? <a href="/signup">Create an account</a>'}</p>
+</section>`,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// App pages
+// ---------------------------------------------------------------------------
+function dashboard({ user, summary, sequence, points, drafts, upcoming, recent, emailMode, banner, msg, err }) {
+  const firstName = (user.name || '').split(' ')[0];
+  const sentence = summary.openCount
+    ? `You're owed ${fig(summary.outstandingN, summary.cur)} across ${plural(summary.openCount, 'invoice')}.${summary.overdueN > 0 ? ` ${fig(summary.overdueN, summary.cur)} of that is overdue.` : ' None of it is overdue yet.'}`
+    : 'No unpaid invoices right now.';
+  const draftRows = drafts.map((r) => `<li class="draft">
+    <a class="draft-main" href="/reminders/${r.id}"><span class="draft-who">${esc(r.clientName)}, ${esc(r.invoiceNumber)}</span><span class="draft-subj">${esc(r.subject)}</span></a>
+    <span class="draft-step">${esc(r.stepLabel)}</span>
+    <form method="post" action="/reminders/${r.id}/send"><button class="btn btn-small">Send</button></form></li>`).join('');
+  return layout({
+    title: 'Dashboard', user, banner, msg, err, active: 'dashboard',
+    body: `<div class="page-head">
+  <div><h1>${firstName ? `Hi ${esc(firstName)}.` : 'Dashboard'}</h1><p class="summary">${sentence}</p>${summary.recoveredN > 0 ? `<p class="quiet">${fig(summary.recoveredN, summary.cur)} paid in the last 30 days after a reminder.</p>` : ''}</div>
+  <form method="post" action="/run-now"><button class="btn btn-quiet">Sync and check now</button></form>
+</div>
+${points.length ? `<figure class="trail-fig">${trailSvg({ sequence, points, label: 'Where each unpaid invoice sits in your reminder sequence' })}
+  <figcaption>Where each unpaid invoice sits in your reminder sequence. Larger dots are larger amounts; select one to open it.</figcaption>${legend}</figure>`
+    : `<div class="empty"><p>Add your unpaid invoices and they'll appear here on your reminder sequence.</p><a class="btn" href="/invoices">Add invoices</a></div>`}
+<section class="review">
+  <h2>Waiting for your review</h2>
+  ${drafts.length ? `<ul class="drafts">${draftRows}</ul><form method="post" action="/reminders/send-all"><button class="btn">Send all ${drafts.length}</button></form>`
+    : `<p class="quiet">${user.autoSend ? 'Auto-send is on, so reminders go out as soon as they are written.' : 'Nothing to review. New drafts show up here on the day a reminder is due.'}</p>`}
+</section>
+<div class="cols">
+  <section><h2>Coming up</h2>${upcoming.length ? `<ul class="rows">${upcoming.map((u) => `<li><a href="/invoices/${u.id}">${esc(u.clientName)}, ${esc(u.number)}</a><span class="quiet">${esc(pretty(u.date))}: ${esc(u.label)}</span></li>`).join('')}</ul>` : '<p class="quiet">No reminders scheduled.</p>'}</section>
+  <section><h2>Recently sent</h2>${recent.length ? `<ul class="rows">${recent.map((r) => `<li><a href="/reminders/${r.id}">${esc(r.subject)}</a><span class="quiet">To ${esc(r.clientName)}, ${esc(pretty(r.sentAt.slice(0, 10)))}</span></li>`).join('')}</ul>` : '<p class="quiet">Nothing sent yet.</p>'}</section>
+</div>
+${emailMode === 'preview' ? '<p class="note">Email is in preview mode: sent reminders go to your Outbox, not to clients, until email sending is set up.</p>' : ''}`,
+  });
+}
+
+function invoicesPage({ user, invoices, filter, counts, msg, err, banner }) {
+  const rows = invoices.map((i) => `<tr class="${i.paused ? 'is-paused' : ''}">
+    <td><a href="/invoices/${i.id}">${esc(i.number)}</a></td>
+    <td>${esc(i.clientName)}${i.clientEmail ? '' : ' <span class="warn">No email</span>'}</td>
+    <td class="num">${fig(i.amount, i.currency)}</td>
+    <td>${esc(pretty(i.dueDate))}</td><td>${dueLabel(i)}</td>
+    <td>${i.paused ? status('paused') : status(i.status)}</td>
+    <td class="quiet">${i.lastReminder ? esc(i.lastReminder) : 'None yet'}</td></tr>`).join('');
+  const tab = (f, name) => `<a class="filter${filter === f ? ' is-on' : ''}" href="/invoices?filter=${f}"${filter === f ? ' aria-current="true"' : ''}>${name} <span>${counts[f]}</span></a>`;
+  return layout({
+    title: 'Invoices', user, msg, err, banner, active: 'invoices',
+    body: `<div class="page-head"><h1>Invoices</h1></div>
+<nav class="filters" aria-label="Filter invoices">${tab('open', 'Unpaid')}${tab('overdue', 'Overdue')}${tab('paid', 'Paid')}${tab('all', 'All')}</nav>
+${invoices.length ? `<div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Client</th><th class="num">Amount due</th><th>Due</th><th>Timing</th><th>Status</th><th>Last reminder</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<div class="empty"><p>${filter === 'paid' ? 'No paid invoices yet.' : 'No invoices here yet. Import a CSV or add one below.'}</p></div>`}
+<div class="cols cols-forms">
+<section class="panel"><h2>Import a CSV</h2>
+  <p class="quiet">Exports from FreshBooks, Wave, Harvest or a spreadsheet usually work as they are. We look for columns like invoice number, client, email, amount and due date. Importing the same file again updates what's there.</p>
+  <form method="post" action="/invoices/import" class="form">
+    <label class="file">Choose a CSV file<input type="file" accept=".csv,text/csv" data-csv-target="csvText"></label>
+    <label>Or paste the CSV<textarea name="csv" id="csvText" rows="5" required></textarea></label>
+    <button class="btn">Import invoices</button>
+  </form>
+  <p class="quiet"><a href="/static/sample.csv" download>Download a sample CSV</a></p>
+</section>
+<section class="panel"><h2>Add an invoice</h2>
+  <form method="post" action="/invoices" class="form">
+    <div class="fields"><label>Invoice number<input name="number" required></label><label>Amount due<input name="amount" type="number" step="0.01" min="0" inputmode="decimal" required></label><label class="narrow">Currency<input name="currency" value="USD" maxlength="3"></label></div>
+    <div class="fields"><label>Client or company<input name="clientName" required></label><label>Client email<input name="clientEmail" type="email" required></label></div>
+    <div class="fields"><label><span>Contact name <span class="opt">optional</span></span><input name="contactName"></label><label>Issue date<input name="issueDate" type="date"></label><label>Due date<input name="dueDate" type="date" required></label></div>
+    <label><span>Payment link <span class="opt">optional</span></span><input name="paymentUrl" type="url" placeholder="https://"></label>
+    <button class="btn">Add invoice</button>
+  </form>
+</section></div>`,
+  });
+}
+
+function invoiceDetail({ user, inv, client, reminders, sequence, stepStates, point, next, msg, err }) {
+  const history = reminders.map((r) => `<li><a href="/reminders/${r.id}">${esc(r.subject)}</a> ${status(r.status)}
+    <span class="quiet">${esc(r.stepLabel)}, ${esc(pretty((r.sentAt || r.createdAt).slice(0, 10)))}${r.error ? `. ${esc(r.error)}` : ''}</span></li>`).join('');
+  return layout({
+    title: `Invoice ${inv.number}`, user, msg, err, active: 'invoices',
+    body: `<p class="crumb"><a href="/invoices">All invoices</a></p>
+<div class="page-head">
+  <div><h1>${esc(client.name)}, ${esc(inv.number)}</h1>
+  <p class="invoice-amount">${fig(inv.amount, inv.currency)} <span class="invoice-state">${inv.paused ? status('paused') : status(inv.status)} ${dueLabel(inv)}</span></p></div>
+  <div class="actions">
+  ${inv.status === 'open' ? `<form method="post" action="/invoices/${inv.id}/paid"><button class="btn">Mark as paid</button></form>
+  <form method="post" action="/invoices/${inv.id}/pause"><button class="btn btn-quiet">${inv.paused ? 'Resume reminders' : 'Pause reminders'}</button></form>` : `<form method="post" action="/invoices/${inv.id}/reopen"><button class="btn btn-quiet">Reopen invoice</button></form>`}
+  <form method="post" action="/invoices/${inv.id}/delete" data-confirm="Delete this invoice and its reminder history? This can't be undone."><button class="btn btn-quiet btn-danger">Delete</button></form>
+  </div>
+</div>
+<figure class="trail-fig">${trailSvg({ sequence, stepStates, points: point ? [point] : [], label: `Reminder sequence for invoice ${inv.number}` })}
+<figcaption>${inv.status !== 'open' ? 'This invoice is closed, so no more reminders will go out.' : inv.paused ? 'Reminders are paused for this invoice.' : next ? `Next reminder: ${esc(next.label)}, ${esc(pretty(next.date))}.` : 'Every step in the sequence has been reached.'}</figcaption></figure>
+<div class="cols">
+<section><h2>Details</h2><dl class="facts">
+  <dt>Client</dt><dd><a href="/clients#c-${client.id}">${esc(client.name)}</a><br>${client.email ? esc(client.email) : '<span class="warn">No email address. Add one on the Clients page.</span>'}</dd>
+  <dt>Issued</dt><dd>${esc(pretty(inv.issueDate)) || 'Not recorded'}</dd>
+  <dt>Due</dt><dd>${esc(pretty(inv.dueDate))}</dd>
+  <dt>From</dt><dd>${esc({ csv: 'CSV import', manual: 'Added by hand', stripe: 'Stripe', xero: 'Xero', quickbooks: 'QuickBooks' }[inv.source] || inv.source)}</dd>
+</dl>
+<form method="post" action="/invoices/${inv.id}/link" class="inline-form"><label>Payment link<input name="paymentUrl" type="url" value="${esc(inv.paymentUrl)}" placeholder="https://"></label><button class="btn btn-quiet btn-small">Save link</button></form>
+</section>
+<section><h2>Reminders</h2>${reminders.length ? `<ul class="rows">${history}</ul>` : '<p class="quiet">No reminders yet.</p>'}
+${inv.status === 'open' ? `<form method="post" action="/invoices/${inv.id}/draft-now"><button class="btn btn-quiet btn-small">Write a reminder now</button></form>` : ''}</section>
+</div>`,
+  });
+}
+
+function clientsPage({ user, clients, tones, msg }) {
+  const rows = clients.map((c) => `<form method="post" action="/clients/${c.id}" class="client" id="c-${c.id}">
+  <div class="client-head"><h2>${esc(c.name)}</h2><p class="quiet">${c.openCount ? `${plural(c.openCount, 'unpaid invoice')}, ${fig(c.openTotalN, c.cur)}` : 'Nothing unpaid'}</p>
+  <label class="check"><input type="checkbox" name="paused" ${c.paused ? 'checked' : ''}> Pause all reminders</label></div>
+  <div class="fields"><label>Company<input name="name" value="${esc(c.name)}" required></label><label>Billing email<input type="email" name="email" value="${esc(c.email)}"></label><label>Contact name<input name="contactName" value="${esc(c.contactName)}"></label></div>
+  <fieldset class="seg"><legend>Tone</legend>${Object.keys(tones).map((t) => `<label><input type="radio" name="tone" value="${t}" ${c.tone === t ? 'checked' : ''}><span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}</fieldset>
+  <label><span>Notes for drafting <span class="opt">for example: "AP pays on the 15th" or "always pays, just slowly"</span></span><textarea name="notes" rows="2">${esc(c.notes)}</textarea></label>
+  <button class="btn btn-small">Save ${esc(c.name)}</button></form>`).join('');
+  return layout({
+    title: 'Clients', user, msg, active: 'clients',
+    body: `<div class="page-head"><div><h1>Clients</h1><p class="quiet">Tone and notes shape every reminder written to that client.</p></div></div>
+${rows || '<div class="empty"><p>Clients appear here when you add or import invoices.</p><a class="btn" href="/invoices">Add invoices</a></div>'}`,
+  });
+}
+
+function reminderPage({ user, r, inv, client, msg, err }) {
+  const editable = ['draft', 'failed'].includes(r.status);
+  const fromName = user.fromName || user.businessName || user.name;
+  return layout({
+    title: r.subject, user, msg, err, active: 'dashboard',
+    body: `<p class="crumb"><a href="/invoices/${inv.id}">${esc(client.name)}, ${esc(inv.number)}</a></p>
+<div class="page-head"><div><h1>${editable ? 'Review this reminder' : 'Reminder'}</h1>
+<p class="quiet">${esc(r.stepLabel)}. ${r.aiGenerated ? 'Drafted with AI.' : 'Drafted from a template.'} ${status(r.status)}${r.error ? ` ${esc(r.error)}` : ''}</p></div></div>
+<form method="post" action="/reminders/${r.id}" class="letter letter-edit">
+  <dl class="letter-head">
+    <dt>To</dt><dd>${esc(client.contactName || client.name)} &lt;${esc(client.email)}&gt;</dd>
+    <dt>From</dt><dd>${esc(fromName)}, replies to ${esc(user.replyTo || user.email)}</dd>
+    <dt><label for="subj">Subject</label></dt><dd><input id="subj" name="subject" value="${esc(r.subject)}" ${editable ? '' : 'readonly'}></dd>
+  </dl>
+  <label class="sr" for="body">Message</label>
+  <textarea id="body" class="letter-body" name="body" rows="14" ${editable ? '' : 'readonly'}>${esc(r.body)}</textarea>
+  ${editable ? `<div class="letter-actions"><button class="btn" name="action" value="send">Send reminder</button><button class="btn btn-quiet" name="action" value="save">Save draft</button>
+  <button class="btn btn-quiet" name="action" value="regenerate">Write a new version</button><button class="btn btn-quiet btn-danger" name="action" value="skip">Skip this step</button></div>` : ''}
+</form>`,
+  });
+}
+
+function settingsPage({ user, sequence, integrations, emailMode, msg, err }) {
+  const seqRows = [...sequence, {}].map((s, i) => `<tr>
+    <td><label class="sr" for="off${i}">Days from due date</label><input id="off${i}" type="number" name="offset" value="${s.offset ?? ''}"></td>
+    <td><label class="sr" for="lab${i}">Step name</label><input id="lab${i}" name="label" value="${esc(s.label || '')}" placeholder="${i >= sequence.length ? 'Add a step' : ''}"></td>
+    <td><label class="sr" for="fir${i}">Firmness</label><select id="fir${i}" name="firmness">${[1, 2, 3, 4, 5].map((f) => `<option ${Number(s.firmness || 3) === f ? 'selected' : ''}>${f}</option>`).join('')}</select></td></tr>`).join('');
+  const conn = integrations.map((g) => `<li class="conn">
+    <div><h3>${esc(g.label)} ${g.connected ? status('connected') : ''}</h3>
+    ${g.connected ? `<p class="quiet">${esc(g.accountName || '')}${g.lastSyncAt ? `. Last synced ${esc(pretty(g.lastSyncAt.slice(0, 10)))}` : ''}</p>${g.lastError ? `<p class="flash flash-err">${esc(g.lastError)}</p>` : ''}`
+      : g.key === 'stripe' ? '<p class="quiet">Paste a restricted key from Stripe with read access to Invoices and Customers.</p>'
+      : g.configured ? '<p class="quiet">Sign in to give Nudgely read-only access to your invoices.</p>'
+      : `<p class="quiet">Not available yet: the app owner needs to add ${g.key === 'xero' ? 'Xero' : 'QuickBooks'} app keys to the server settings.</p>`}</div>
+    <div class="conn-actions">${g.connected ? `<form method="post" action="/integrations/${g.key}/sync"><button class="btn btn-small">Sync now</button></form>
+      <form method="post" action="/integrations/${g.key}/disconnect"><button class="btn btn-small btn-quiet">Disconnect</button></form>`
+      : g.key === 'stripe' ? `<form method="post" action="/integrations/stripe" class="inline-form"><label class="sr" for="rk">Stripe restricted key</label><input id="rk" name="apiKey" placeholder="rk_live_..." required><button class="btn btn-small">Connect Stripe</button></form>`
+      : g.configured ? `<a class="btn btn-small" href="/integrations/${g.key}/connect">Connect ${esc(g.label)}</a>` : ''}</div></li>`).join('');
+  return layout({
+    title: 'Settings', user, msg, err, active: 'settings',
+    body: `<div class="page-head"><h1>Settings</h1></div>
+<section class="setting"><div class="setting-intro"><h2>Connections</h2><p class="quiet">Unpaid invoices sync every hour. Anything paid or voided there is closed here.</p></div>
+<ul class="conns">${conn}</ul></section>
+<section class="setting"><div class="setting-intro"><h2>Reminder sequence</h2><p class="quiet">Days are counted from the due date; use a negative number for before it. Firmness runs from 1, a gentle heads-up, to 5, a final request. Clear a row's name to remove it.</p></div>
+<form method="post" action="/settings/sequence" class="form">
+  ${trailSvg({ sequence, label: 'Your current reminder sequence' })}
+  <table class="seq"><thead><tr><th>Days from due date</th><th>Step name</th><th>Firmness</th></tr></thead><tbody>${seqRows}</tbody></table>
+  <div class="row-actions"><button class="btn">Save sequence</button><button class="btn btn-quiet" name="reset" value="1">Reset to the default</button></div></form></section>
+<section class="setting"><div class="setting-intro"><h2>How your emails are signed</h2><p class="quiet">Clients see your name, and replies go to your own inbox.</p></div>
+<form method="post" action="/settings" class="form">
+  <div class="fields"><label>Your name<input name="name" value="${esc(user.name)}"></label><label>Business name<input name="businessName" value="${esc(user.businessName)}"></label></div>
+  <div class="fields"><label>Name shown on emails<input name="fromName" value="${esc(user.fromName)}" placeholder="${esc(user.name)}"></label><label>Replies go to<input type="email" name="replyTo" value="${esc(user.replyTo)}" placeholder="${esc(user.email)}"></label></div>
+  <label>Signature<textarea name="signature" rows="3" placeholder="${esc(user.name)}">${esc(user.signature)}</textarea></label>
+  <label class="check"><input type="checkbox" name="autoSend" ${user.autoSend ? 'checked' : ''}> Send reminders automatically, without waiting for my review</label>
+  <p class="quiet">${emailMode === 'preview' ? 'Email is in preview mode: reminders go to your Outbox only.' : `Email is sent through ${esc(emailMode === 'smtp' ? 'your SMTP server' : 'Resend')}.`}</p>
+  <button class="btn">Save settings</button></form></section>`,
+  });
+}
+
+function outboxPage({ user, emails, emailMode }) {
+  return layout({
+    title: 'Outbox', user, active: 'outbox',
+    body: `<div class="page-head"><div><h1>Outbox</h1><p class="quiet">${emailMode === 'preview' ? 'Email is in preview mode, so these reminders were not delivered. Set up Resend or SMTP to send them to clients.' : 'Reminders sent before email delivery was set up.'}</p></div></div>
+${emails.map((e) => `<article class="letter letter-sent"><dl class="letter-head"><dt>To</dt><dd>${esc(e.to)}</dd><dt>From</dt><dd>${esc(e.from)}, replies to ${esc(e.replyTo)}</dd><dt>Subject</dt><dd>${esc(e.subject)}</dd><dt>Written</dt><dd>${esc(pretty(e.createdAt.slice(0, 10)))}</dd></dl><div class="letter-body">${esc(e.text)}</div></article>`).join('')
+  || '<div class="empty"><p>No emails yet. Reminders you send in preview mode will appear here.</p></div>'}`,
+  });
+}
+
+function billingPage({ user, enabled, active, daysLeft, msg }) {
+  return layout({
+    title: 'Billing', user, msg, active: 'billing',
+    body: `<div class="page-head"><h1>Billing</h1></div><section class="panel panel-narrow">
+${!enabled ? '<p>Billing isn\'t set up on this server, so every feature is unlocked.</p>'
+  : user.plan === 'active' ? `<p>You're on the <span class="fig">$29</span> monthly plan. Thanks for being a customer.</p><form method="post" action="/billing/portal"><button class="btn btn-quiet">Manage subscription</button></form>`
+  : `<p>${active ? `Your free trial ends in ${plural(daysLeft, 'day')}.` : 'Your free trial has ended. Nudgely still drafts reminders, but won\'t send them until you subscribe.'}</p>
+     <form method="post" action="/billing/checkout"><button class="btn">Subscribe for $29 a month</button></form>`}
+</section>`,
+  });
+}
+
+function errorPage(user, statusCode, message) {
+  const body = `<section class="empty"><h1>${statusCode === 404 ? "This page doesn't exist" : 'Something went wrong'}</h1><p>${esc(message)}</p><a class="btn" href="/">Go to the start</a></section>`;
+  return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', body: `<main class="auth-sheet">${body}</main>` });
+}
+
+module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg };
