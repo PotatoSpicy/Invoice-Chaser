@@ -1,0 +1,76 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Late invoices, chased for you | Kruux</title><meta name="description" content="Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay."><meta property="og:type" content="website"><meta property="og:site_name" content="Kruux"><meta property="og:title" content="Kruux: Late invoices, chased for you"><meta property="og:description" content="Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay."><meta property="og:url" content="https://potatospicy.github.io/kruux/"><link rel="canonical" href="https://potatospicy.github.io/kruux/"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#1f2ab0"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"><link rel="icon" href="./static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./static/style.css"></head><body class="public landing">
+<header class="pub-head"><a class="wordmark" href="./">Kruux</a></header>
+<section class="field" id="join">
+  <canvas class="field-canvas" aria-hidden="true"></canvas>
+  <div class="field-copy">
+    <h1>Stop chasing late invoices.</h1>
+    <p class="lede">Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.</p>
+    <form class="join" action="#join" data-endpoint="https://rvqpckrpinzksanxtdlw.supabase.co/rest/v1/kruux_waitlist" data-key="sb_publishable_1qVwJngiZjn2btq9A6KIKw_jl9lGnOv" data-async>
+  <input type="hidden" name="source" value="hero">
+  <label class="hp" aria-hidden="true">Company<input name="company" tabindex="-1" autocomplete="off"></label>
+  <label class="sr" for="email-hero">Email address</label>
+  <div class="join-row">
+    <input id="email-hero" type="email" name="email" placeholder="you@yourstudio.com" autocomplete="email" required>
+    <button class="btn btn-join">Join the waitlist</button>
+  </div>
+  <p class="join-note" role="status" aria-live="polite">One email when early access opens. Nothing else.</p>
+</form>
+  </div>
+</section>
+<section class="concept" aria-labelledby="how-title">
+  <div class="concept-steps">
+    <h2 id="how-title">Three steps, then you’re out of the loop</h2>
+    <ol>
+      <li><h3>Connect your invoices</h3><p>Stripe, QuickBooks, Xero, or a CSV from anything else.</p></li>
+      <li><h3>Approve the drafts</h3><p>Each reminder is written in your voice: warm for some clients, direct for others.</p></li>
+      <li><h3>Get paid</h3><p>Reminders stop the moment an invoice is marked paid. Nobody gets nagged twice.</p></li>
+    </ol>
+  </div>
+  <figure class="sample">
+    <div class="letter">
+      <dl class="letter-head">
+        <dt>To</dt><dd>Priya Nair, Harbor Dental</dd>
+        <dt>Subject</dt><dd id="sample-subject">Following up on invoice INV-2041</dd>
+      </dl>
+      <div class="letter-body" id="sample-body">Hi Priya,
+
+Hope things are good with you. I&#39;m following up on invoice INV-2041 for $1,850.00, which is now 7 days overdue. When do you think I can expect payment?
+
+If it&#39;s stuck in an approval process or something&#39;s off with the invoice, I&#39;m happy to help sort it out.
+
+Thanks so much,
+Maya Chen
+Chen Studio</div>
+    </div>
+    <fieldset class="seg" id="sample-tone">
+      <legend>A $1,850 invoice, 7 days late. Pick the tone:</legend>
+      <label><input type="radio" name="tone" value="warm" checked><span>Warm</span></label><label><input type="radio" name="tone" value="neutral"><span>Neutral</span></label><label><input type="radio" name="tone" value="direct"><span>Direct</span></label>
+    </fieldset>
+  </figure>
+  <script type="application/json" id="sample-data">{"warm":{"subject":"Following up on invoice INV-2041","body":"Hi Priya,\n\nHope things are good with you. I'm following up on invoice INV-2041 for $1,850.00, which is now 7 days overdue. When do you think I can expect payment?\n\nIf it's stuck in an approval process or something's off with the invoice, I'm happy to help sort it out.\n\nThanks so much,\nMaya Chen\nChen Studio"},"neutral":{"subject":"Following up on invoice INV-2041","body":"Hello Priya,\n\nI'm following up on invoice INV-2041 for $1,850.00, which is now 7 days overdue. Could you let me know when payment will be made?\n\nIf there is a problem with the invoice, let me know and I will correct it.\n\nThank you,\nMaya Chen\nChen Studio"},"direct":{"subject":"Following up on invoice INV-2041","body":"Hi Priya,\n\nInvoice INV-2041 for $1,850.00 is now 7 days overdue. When will it be paid?\n\nThanks,\nMaya Chen\nChen Studio"}}</script>
+</section>
+<section class="plans" aria-labelledby="plans-title">
+  <h2 id="plans-title">Start free. Pay when you want it to run itself.</h2>
+  <div class="plan-cols"><div class="plan plan-free"><h3 class="plan-name">Free</h3>
+  <p class="plan-price"><span class="fig">$0</span> for good</p>
+  <ul><li>Up to 5 open invoices at a time</li><li>CSV upload or add invoices by hand</li><li>Reminders in your tone, drafted when you ask</li><li>You review and send each one</li><li>Stops when you mark an invoice paid</li></ul></div><div class="plan plan-paid"><h3 class="plan-name">Paid</h3>
+  <p class="plan-price"><span class="fig">$24.99</span> a month</p>
+  <ul><li>Unlimited invoices</li><li>Syncs with Stripe, QuickBooks and Xero, so paid invoices stop on their own</li><li>Reminders drafted on schedule, sent after your OK or automatically</li><li>Drafts written by Claude, using your notes on each client</li><li>Your own reminder schedule</li><li>No “Sent with Kruux” footer</li></ul></div></div>
+</section>
+<section class="closing">
+  <p class="closing-line">Both plans open together. Get one email when they do.</p>
+  <form class="join" action="#join" data-endpoint="https://rvqpckrpinzksanxtdlw.supabase.co/rest/v1/kruux_waitlist" data-key="sb_publishable_1qVwJngiZjn2btq9A6KIKw_jl9lGnOv" data-async>
+  <input type="hidden" name="source" value="footer">
+  <label class="hp" aria-hidden="true">Company<input name="company" tabindex="-1" autocomplete="off"></label>
+  <label class="sr" for="email-footer">Email address</label>
+  <div class="join-row">
+    <input id="email-footer" type="email" name="email" placeholder="you@yourstudio.com" autocomplete="email" required>
+    <button class="btn btn-join">Join the waitlist</button>
+  </div>
+  <p class="join-note" role="status" aria-live="polite">One email when early access opens. Nothing else.</p>
+</form>
+</section>
+<footer class="pub-foot"><span>Kruux chases late invoices for freelancers and small agencies.</span><span class="pub-foot-links"><a href="./privacy.html">Privacy</a><a href="./#join">Join the waitlist</a></span></footer>
+<script src="./static/app.js"></script><script type="importmap">{"imports":{"three":"./static/three/three.module.js"}}</script><script type="module" src="./static/landing.js"></script></body></html>
