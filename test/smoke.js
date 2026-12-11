@@ -18,6 +18,7 @@ const app = require('../src/server');
 const db = require('../src/db');
 const billing = require('../src/billing');
 const { parseCsv } = require('../src/importer');
+const scheduler = require('../src/scheduler');
 
 let cookie = '';
 let base;
@@ -140,6 +141,72 @@ async function req(method, url, form) {
   r = await req('POST', '/login', { email: 'ryan@example.com', password: 'wrong-password' });
   assert.ok(r.text.includes('incorrect'));
   ok('wrong password rejected');
+
+  // Free plan (billing switched on): 5 open invoices, nothing automatic, paid features gated
+  process.env.STRIPE_SECRET_KEY = 'sk_test_dummy';
+  process.env.STRIPE_PRICE_ID = 'price_dummy';
+  cookie = '';
+  r = await req('POST', '/signup', { name: 'Free Person', email: 'free@example.com', password: 'password123' });
+  const freeUser = db.find('users', (u) => u.email === 'free@example.com');
+  assert.strictEqual(freeUser.plan, 'free');
+  r = await req('POST', '/invoices/import', { csv: fs.readFileSync(path.join(__dirname, '..', 'public', 'sample.csv'), 'utf8') });
+  assert.match(decodeURIComponent(r.location), /4 added/);
+  const addInv = (number) => req('POST', '/invoices', { number, amount: '100', dueDate: '2026-12-01', clientName: 'Extra Co', clientEmail: 'x@extra.example' });
+  r = await addInv('F-5');
+  assert.match(decodeURIComponent(r.location), /Invoice added/);
+  r = await addInv('F-6');
+  assert.match(decodeURIComponent(r.location), /free plan tracks up to 5/);
+  r = await req('POST', '/invoices/import', { csv: 'invoice_number,client,email,amount,due_date\nF-7,Seven,s@seven.example,10,2026-12-01\n' });
+  assert.match(decodeURIComponent(r.location), /1 not added/);
+  const freeOpen = () => db.all('invoices', (i) => i.userId === freeUser.id && i.status === 'open');
+  assert.strictEqual(freeOpen().length, 5);
+  assert.ok(!db.find('clients', (c) => c.userId === freeUser.id && c.name === 'Seven'), 'a refused invoice leaves no client behind');
+  ok('free plan stops at 5 open invoices, by hand and by CSV');
+
+  const f5 = db.find('invoices', (i) => i.userId === freeUser.id && i.number === 'F-5');
+  await req('POST', `/invoices/${f5.id}/paid`);
+  await addInv('F-6');
+  r = await req('POST', `/invoices/${f5.id}/reopen`);
+  assert.match(decodeURIComponent(r.location), /free plan tracks up to 5/);
+  ok('paying an invoice frees a slot; reopening respects the limit');
+
+  db.update('users', freeUser.id, { autoSend: true, sequence: [{ offset: 0, label: 'Custom', firmness: 5 }] });
+  const freeReminders = () => db.all('reminders', (x) => x.userId === freeUser.id);
+  await scheduler.tick();
+  assert.strictEqual(freeReminders().length, 0, 'the schedule never runs for free accounts');
+  r = await req('POST', '/run-now');
+  assert.ok(freeReminders().length > 0);
+  assert.ok(freeReminders().every((x) => x.status === 'draft'), 'free drafts wait for the user even with autoSend stored');
+  assert.ok(freeReminders().every((x) => x.stepLabel !== 'Custom'), 'free accounts use the default schedule');
+  ok('free reminders are drafted only on request, on the default schedule, never auto-sent');
+
+  const one = freeReminders()[0];
+  await req('POST', `/reminders/${one.id}/send`);
+  const freeMail = db.all('outbox', (m) => m.userId === freeUser.id);
+  assert.strictEqual(freeMail.length, 1);
+  assert.match(freeMail[0].text, /Sent with Kruux/);
+  ok('free users send one at a time, with the Kruux footer');
+
+  for (const [url, form] of [['/reminders/send-all', {}], ['/settings/sequence', { offset: '1', label: 'x', firmness: '3' }], ['/integrations/stripe', { apiKey: 'rk_test_abc' }]]) {
+    r = await req('POST', url, form);
+    assert.strictEqual(r.location.split('?')[0], '/billing', `${url} should be paid-only`);
+  }
+  await req('POST', '/settings', { name: 'Free Person', autoSend: 'on' });
+  assert.strictEqual(db.get('users', freeUser.id).autoSend, false);
+  const someClient = db.find('clients', (c) => c.userId === freeUser.id);
+  await req('POST', `/clients/${someClient.id}`, { name: someClient.name, tone: 'direct', notes: 'pays on the 15th' });
+  assert.strictEqual(db.get('clients', someClient.id).tone, 'direct');
+  assert.strictEqual(db.get('clients', someClient.id).notes, '');
+  for (const page of ['/dashboard', '/settings', '/clients', '/billing']) assert.strictEqual((await req('GET', page)).status, 200);
+  assert.match((await req('GET', '/dashboard')).text, /free plan/);
+  ok('send-all, custom schedule, sync, auto-send and client notes are paid-only');
+
+  db.update('users', freeUser.id, { plan: 'active' });
+  r = await addInv('F-8');
+  assert.match(decodeURIComponent(r.location), /Invoice added/);
+  ok('paid accounts have no invoice limit');
+  process.env.STRIPE_SECRET_KEY = '';
+  process.env.STRIPE_PRICE_ID = '';
 
   // Waitlist: double opt-in, no duplicates, owner view
   cookie = '';

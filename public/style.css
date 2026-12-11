@@ -321,10 +321,32 @@ textarea.letter-body:focus { border-color: var(--ballpoint); }
 .sample .letter { min-height: 380px; box-shadow: 14px 14px 0 var(--field); }
 #sample-body.swap, #sample-subject.swap { animation: fade 260ms ease-out; }
 
-.closing { max-width: 1180px; margin: 0 auto; padding: 64px 28px 104px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 32px; }
-.closing-price { font-size: var(--t-2xl); font-variation-settings: "wdth" 105; font-weight: 600; line-height: 1.2; max-width: 22ch; margin: 0; }
-.closing-price .fig { display: block; font-size: clamp(4rem, 9vw, 7rem); line-height: 0.9; color: var(--field); letter-spacing: -0.03em; }
+/* Plans: two columns, not cards. Free is plain; paid carries the field blue. */
+.plans { max-width: 1180px; margin: 0 auto; padding: 72px 28px 24px; }
+.plans h2 { font-size: var(--t-3xl); font-variation-settings: "wdth" 115; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; max-width: 18ch; margin-bottom: 40px; text-wrap: balance; }
+.plan-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; }
+.plan { border-top: 3px solid var(--ink); padding-top: 18px; }
+.plan-paid { border-top-color: var(--field); }
+.plan-name { font-size: var(--t-xl); font-variation-settings: "wdth" 110; font-weight: 750; margin: 0; }
+.plan-price { margin: 6px 0 18px; color: var(--ink-2); }
+.plan-price .fig { font-size: clamp(3rem, 6vw, 4.5rem); line-height: 1; color: var(--ink); letter-spacing: -0.03em; margin-right: 4px; }
+.plan-paid .plan-price .fig { color: var(--field); }
+.plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.plan li { position: relative; padding-left: 22px; max-width: 46ch; }
+.plan li::before { content: ""; position: absolute; left: 0; top: 0.42em; width: 10px; height: 10px; border-radius: 2px; background: var(--rule); }
+.plan-paid li::before { background: var(--canary); box-shadow: inset 0 0 0 1.5px var(--canary-ink); }
+.plan-cols-app { margin-bottom: 8px; }
+.plan-cols-app .plan-name { font-size: var(--t-l); }
+.plan-cols-app .plan-price .fig { font-size: var(--t-3xl); }
+
+.closing { max-width: 1180px; margin: 0 auto; padding: 48px 28px 104px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 32px; }
+.closing-line { font-size: var(--t-2xl); font-variation-settings: "wdth" 105; font-weight: 600; line-height: 1.2; max-width: 20ch; margin: 0; }
 .closing .join { flex: 1 1 420px; }
+
+/* Paid-only features, shown to free accounts as a plain explanation instead of a control */
+.locked { margin: 0; }
+.locked-panel { background: var(--panel); border-radius: var(--r-input); padding: 18px 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.locked-panel p { margin: 0; max-width: 60ch; }
 
 .notice .auth-sheet h1, .admin .sheet h1 { font-size: var(--t-2xl); margin-bottom: 12px; }
 .admin-sheet { border-radius: var(--r-sheet); margin: 0 max(16px, calc((100% - 1180px) / 2)) 64px; }
@@ -339,12 +361,13 @@ textarea.letter-body:focus { border-color: var(--ballpoint); }
   .concept { grid-template-columns: 1fr; gap: 48px; padding-top: 72px; }
   .sample .letter { min-height: 0; }
   .field::before { background: linear-gradient(180deg, rgba(31, 42, 176, 0.55) 0%, rgba(31, 42, 176, 0.88) 50%, rgba(31, 42, 176, 0.3) 100%); }
-  .cols { grid-template-columns: 1fr; }
+  .cols, .plan-cols { grid-template-columns: 1fr; }
+  .plan-cols { gap: 40px; }
   .setting { grid-template-columns: 1fr; gap: 14px; }
 }
 @media (max-width: 640px) {
   .masthead { padding: 16px 14px 0; } .sheet { padding: 24px 18px 36px; border-radius: 0; }
-  .pub-head, .field-copy, .concept, .closing, .pub-foot { padding-left: 18px; padding-right: 18px; }
+  .pub-head, .field-copy, .concept, .plans, .closing, .pub-foot { padding-left: 18px; padding-right: 18px; }
   .landing .pub-head { padding: 16px 18px; }
   .field-copy { padding-top: 96px; padding-bottom: 64px; }
   .join-row { flex-direction: column; gap: 5px; }

@@ -156,7 +156,41 @@ function waitlistForm(source, id) {
 </form>`;
 }
 
-function landing({ demo }) {
+// What each plan includes. Used on the landing page and the billing page so they never disagree.
+function planLists({ price, limit }) {
+  return {
+    free: { name: 'Free', price: '$0', per: 'for good', items: [
+      `Up to ${limit} open invoices at a time`,
+      'CSV upload or add invoices by hand',
+      'Reminders in your tone, drafted when you ask',
+      'You review and send each one',
+      'Stops when you mark an invoice paid',
+    ] },
+    paid: { name: 'Paid', price, per: 'a month', items: [
+      'Unlimited invoices',
+      'Syncs with Stripe, QuickBooks and Xero, so paid invoices stop on their own',
+      'Reminders drafted on schedule, sent after your OK or automatically',
+      'Drafts written by Claude, using your notes on each client',
+      'Your own reminder schedule',
+      'No “Sent with Kruux” footer',
+    ] },
+  };
+}
+
+function planColumns(lists, headingTag = 'h3') {
+  return ['free', 'paid'].map((k) => {
+    const p = lists[k];
+    return `<div class="plan plan-${k}"><${headingTag} class="plan-name">${p.name}</${headingTag}>
+  <p class="plan-price"><span class="fig">${esc(p.price)}</span> ${esc(p.per)}</p>
+  <ul>${p.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+  }).join('');
+}
+
+function freeBanner({ open, limit, price }) {
+  return `<p class="trial">You’re on the free plan: ${open} of ${limit} open invoices tracked, and reminders are drafted only when you ask. <a href="/billing">Upgrade for ${esc(price)} a month</a> to have them drafted and sent on schedule.</p>`;
+}
+
+function landing({ demo, price, freeLimit }) {
   const first = demo.drafts.warm;
   return publicLayout({
     title: 'Late invoices, chased for you',
@@ -194,8 +228,12 @@ function landing({ demo }) {
   </figure>
   <script type="application/json" id="sample-data">${json(demo.drafts)}</script>
 </section>
+<section class="plans" aria-labelledby="plans-title">
+  <h2 id="plans-title">Start free. Pay when you want it to run itself.</h2>
+  <div class="plan-cols">${planColumns(planLists({ price, limit: freeLimit }))}</div>
+</section>
 <section class="closing">
-  <p class="closing-price"><span class="fig">$29</span> a month, flat. Unlimited invoices and clients.</p>
+  <p class="closing-line">Both plans open together. Get one email when they do.</p>
   ${waitlistForm('footer', 'email-footer')}
 </section>`,
   });
@@ -247,7 +285,7 @@ function authForm(kind, { err, email = '' } = {}) {
     err,
     body: `<section class="auth-sheet">
 <h1>${signup ? 'Create your account' : 'Log in to Kruux'}</h1>
-<p class="quiet">${signup ? 'Your 14-day trial starts now. No card needed.' : 'Pick up where your reminders left off.'}</p>
+<p class="quiet">${signup ? 'Free for up to 5 open invoices. No card needed.' : 'Pick up where your reminders left off.'}</p>
 <form method="post" action="/${kind}" class="form">
   ${signup ? '<label>Your name<input name="name" autocomplete="name" required></label><label><span>Business name <span class="opt">optional</span></span><input name="businessName" autocomplete="organization"></label>' : ''}
   <label>Email<input type="email" name="email" value="${esc(email)}" autocomplete="email" required></label>
@@ -262,7 +300,7 @@ function authForm(kind, { err, email = '' } = {}) {
 // ---------------------------------------------------------------------------
 // App pages
 // ---------------------------------------------------------------------------
-function dashboard({ user, summary, sequence, points, drafts, upcoming, recent, emailMode, banner, msg, err }) {
+function dashboard({ paid, user, summary, sequence, points, drafts, upcoming, recent, emailMode, banner, msg, err }) {
   const firstName = (user.name || '').split(' ')[0];
   const sentence = summary.openCount
     ? `You're owed ${fig(summary.outstandingN, summary.cur)} across ${plural(summary.openCount, 'invoice')}.${summary.overdueN > 0 ? ` ${fig(summary.overdueN, summary.cur)} of that is overdue.` : ' None of it is overdue yet.'}`
@@ -275,15 +313,15 @@ function dashboard({ user, summary, sequence, points, drafts, upcoming, recent, 
     title: 'Dashboard', user, banner, msg, err, active: 'dashboard',
     body: `<div class="page-head">
   <div><h1>${firstName ? `Hi ${esc(firstName)}.` : 'Dashboard'}</h1><p class="summary">${sentence}</p>${summary.recoveredN > 0 ? `<p class="quiet">${fig(summary.recoveredN, summary.cur)} paid in the last 30 days after a reminder.</p>` : ''}</div>
-  <form method="post" action="/run-now"><button class="btn btn-quiet">Sync and check now</button></form>
+  <form method="post" action="/run-now"><button class="btn btn-quiet">${paid ? 'Sync and check now' : 'Draft due reminders'}</button></form>
 </div>
 ${points.length ? `<figure class="trail-fig">${trailSvg({ sequence, points, label: 'Where each unpaid invoice sits in your reminder sequence' })}
   <figcaption>Where each unpaid invoice sits in your reminder sequence. Larger dots are larger amounts; select one to open it.</figcaption>${legend}</figure>`
     : `<div class="empty"><p>Add your unpaid invoices and they'll appear here on your reminder sequence.</p><a class="btn" href="/invoices">Add invoices</a></div>`}
 <section class="review">
   <h2>Waiting for your review</h2>
-  ${drafts.length ? `<ul class="drafts">${draftRows}</ul><form method="post" action="/reminders/send-all"><button class="btn">Send all ${drafts.length}</button></form>`
-    : `<p class="quiet">${user.autoSend ? 'Auto-send is on, so reminders go out as soon as they are written.' : 'Nothing to review. New drafts show up here on the day a reminder is due.'}</p>`}
+  ${drafts.length ? `<ul class="drafts">${draftRows}</ul>${paid ? `<form method="post" action="/reminders/send-all"><button class="btn">Send all ${drafts.length}</button></form>` : ''}`
+    : `<p class="quiet">${!paid ? 'Nothing to review. Choose “Draft due reminders” to write any that are due today.' : user.autoSend ? 'Auto-send is on, so reminders go out as soon as they are written.' : 'Nothing to review. New drafts show up here on the day a reminder is due.'}</p>`}
 </section>
 <div class="cols">
   <section><h2>Coming up</h2>${upcoming.length ? `<ul class="rows">${upcoming.map((u) => `<li><a href="/invoices/${u.id}">${esc(u.clientName)}, ${esc(u.number)}</a><span class="quiet">${esc(pretty(u.date))}: ${esc(u.label)}</span></li>`).join('')}</ul>` : '<p class="quiet">No reminders scheduled.</p>'}</section>
@@ -362,17 +400,18 @@ ${inv.status === 'open' ? `<form method="post" action="/invoices/${inv.id}/draft
   });
 }
 
-function clientsPage({ user, clients, tones, msg }) {
+function clientsPage({ paid, user, clients, tones, msg }) {
   const rows = clients.map((c) => `<form method="post" action="/clients/${c.id}" class="client" id="c-${c.id}">
   <div class="client-head"><h2>${esc(c.name)}</h2><p class="quiet">${c.openCount ? `${plural(c.openCount, 'unpaid invoice')}, ${fig(c.openTotalN, c.cur)}` : 'Nothing unpaid'}</p>
   <label class="check"><input type="checkbox" name="paused" ${c.paused ? 'checked' : ''}> Pause all reminders</label></div>
   <div class="fields"><label>Company<input name="name" value="${esc(c.name)}" required></label><label>Billing email<input type="email" name="email" value="${esc(c.email)}"></label><label>Contact name<input name="contactName" value="${esc(c.contactName)}"></label></div>
   <fieldset class="seg"><legend>Tone</legend>${Object.keys(tones).map((t) => `<label><input type="radio" name="tone" value="${t}" ${c.tone === t ? 'checked' : ''}><span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}</fieldset>
-  <label><span>Notes for drafting <span class="opt">for example: "AP pays on the 15th" or "always pays, just slowly"</span></span><textarea name="notes" rows="2">${esc(c.notes)}</textarea></label>
+  ${paid ? `<label><span>Notes for drafting <span class="opt">for example: "AP pays on the 15th" or "always pays, just slowly"</span></span><textarea name="notes" rows="2">${esc(c.notes)}</textarea></label>`
+    : '<p class="quiet locked">Notes for drafting, like “AP pays on the 15th”, shape Claude-written reminders on the <a href="/billing">paid plan</a>.</p>'}
   <button class="btn btn-small">Save ${esc(c.name)}</button></form>`).join('');
   return layout({
     title: 'Clients', user, msg, active: 'clients',
-    body: `<div class="page-head"><div><h1>Clients</h1><p class="quiet">Tone and notes shape every reminder written to that client.</p></div></div>
+    body: `<div class="page-head"><div><h1>Clients</h1><p class="quiet">${paid ? 'Tone and notes shape every reminder written to that client.' : 'Tone shapes every reminder written to that client.'}</p></div></div>
 ${rows || '<div class="empty"><p>Clients appear here when you add or import invoices.</p><a class="btn" href="/invoices">Add invoices</a></div>'}`,
   });
 }
@@ -399,7 +438,7 @@ function reminderPage({ user, r, inv, client, msg, err }) {
   });
 }
 
-function settingsPage({ user, sequence, integrations, emailMode, msg, err }) {
+function settingsPage({ paid, price, user, sequence, integrations, emailMode, msg, err }) {
   const seqRows = [...sequence, {}].map((s, i) => `<tr>
     <td><label class="sr" for="off${i}">Days from due date</label><input id="off${i}" type="number" name="offset" value="${s.offset ?? ''}"></td>
     <td><label class="sr" for="lab${i}">Step name</label><input id="lab${i}" name="label" value="${esc(s.label || '')}" placeholder="${i >= sequence.length ? 'Add a step' : ''}"></td>
@@ -418,18 +457,19 @@ function settingsPage({ user, sequence, integrations, emailMode, msg, err }) {
     title: 'Settings', user, msg, err, active: 'settings',
     body: `<div class="page-head"><h1>Settings</h1></div>
 <section class="setting"><div class="setting-intro"><h2>Connections</h2><p class="quiet">Unpaid invoices sync every hour. Anything paid or voided there is closed here.</p></div>
-<ul class="conns">${conn}</ul></section>
-<section class="setting"><div class="setting-intro"><h2>Reminder sequence</h2><p class="quiet">Days are counted from the due date; use a negative number for before it. Firmness runs from 1, a gentle heads-up, to 5, a final request. Clear a row's name to remove it.</p></div>
-<form method="post" action="/settings/sequence" class="form">
+${paid ? `<ul class="conns">${conn}</ul>` : `<div class="locked-panel"><p>Connect Stripe, QuickBooks or Xero on the paid plan, and invoices paid there stop getting reminders on their own. On the free plan, upload a CSV or add invoices by hand, and mark them paid yourself.</p><a class="btn btn-small" href="/billing">Upgrade for ${esc(price)} a month</a></div>`}</section>
+<section class="setting"><div class="setting-intro"><h2>Reminder sequence</h2><p class="quiet">${paid ? 'Days are counted from the due date; use a negative number for before it. Firmness runs from 1, a gentle heads-up, to 5, a final request. Clear a row\'s name to remove it.' : 'The free plan uses this five-step schedule. Change the steps and timing on the paid plan.'}</p></div>
+${!paid ? `<div class="form">${trailSvg({ sequence, label: 'Your reminder sequence' })}<p><a href="/billing">Upgrade to edit the schedule</a></p></div>` : `<form method="post" action="/settings/sequence" class="form">
   ${trailSvg({ sequence, label: 'Your current reminder sequence' })}
   <table class="seq"><thead><tr><th>Days from due date</th><th>Step name</th><th>Firmness</th></tr></thead><tbody>${seqRows}</tbody></table>
-  <div class="row-actions"><button class="btn">Save sequence</button><button class="btn btn-quiet" name="reset" value="1">Reset to the default</button></div></form></section>
+  <div class="row-actions"><button class="btn">Save sequence</button><button class="btn btn-quiet" name="reset" value="1">Reset to the default</button></div></form>`}</section>
 <section class="setting"><div class="setting-intro"><h2>How your emails are signed</h2><p class="quiet">Clients see your name, and replies go to your own inbox.</p></div>
 <form method="post" action="/settings" class="form">
   <div class="fields"><label>Your name<input name="name" value="${esc(user.name)}"></label><label>Business name<input name="businessName" value="${esc(user.businessName)}"></label></div>
   <div class="fields"><label>Name shown on emails<input name="fromName" value="${esc(user.fromName)}" placeholder="${esc(user.name)}"></label><label>Replies go to<input type="email" name="replyTo" value="${esc(user.replyTo)}" placeholder="${esc(user.email)}"></label></div>
   <label>Signature<textarea name="signature" rows="3" placeholder="${esc(user.name)}">${esc(user.signature)}</textarea></label>
-  <label class="check"><input type="checkbox" name="autoSend" ${user.autoSend ? 'checked' : ''}> Send reminders automatically, without waiting for my review</label>
+  ${paid ? `<label class="check"><input type="checkbox" name="autoSend" ${user.autoSend ? 'checked' : ''}> Send reminders automatically, without waiting for my review</label>`
+    : '<p class="quiet locked">Automatic sending is part of the <a href="/billing">paid plan</a>. On the free plan you review and send each reminder.</p>'}
   <p class="quiet">${emailMode === 'preview' ? 'Email is in preview mode: reminders go to your Outbox only.' : `Email is sent through ${esc(emailMode === 'smtp' ? 'your SMTP server' : 'Resend')}.`}</p>
   <button class="btn">Save settings</button></form></section>`,
   });
@@ -444,16 +484,15 @@ ${emails.map((e) => `<article class="letter letter-sent"><dl class="letter-head"
   });
 }
 
-function billingPage({ user, enabled, active, daysLeft, msg }) {
-  return layout({
-    title: 'Billing', user, msg, active: 'billing',
-    body: `<div class="page-head"><h1>Billing</h1></div><section class="panel panel-narrow">
-${!enabled ? '<p>Billing isn\'t set up on this server, so every feature is unlocked.</p>'
-  : user.plan === 'active' ? `<p>You're on the <span class="fig">$29</span> monthly plan. Thanks for being a customer.</p><form method="post" action="/billing/portal"><button class="btn btn-quiet">Manage subscription</button></form>`
-  : `<p>${active ? `Your free trial ends in ${plural(daysLeft, 'day')}.` : 'Your free trial has ended. Kruux still drafts reminders, but won\'t send them until you subscribe.'}</p>
-     <form method="post" action="/billing/checkout"><button class="btn">Subscribe for $29 a month</button></form>`}
-</section>`,
-  });
+function billingPage({ user, enabled, paid, price, limit, open, msg, err }) {
+  const lists = planLists({ price, limit });
+  const body = !enabled ? '<section class="panel panel-narrow"><p>Billing isn\'t set up on this server, so every account has the paid plan’s features.</p></section>'
+    : paid ? `<section class="panel panel-narrow"><p>You’re on the paid plan, <span class="fig">${esc(price)}</span> a month. Reminders are drafted on schedule${user.autoSend ? ' and sent automatically' : ''}.</p><form method="post" action="/billing/portal"><button class="btn btn-quiet">Manage subscription</button></form></section>`
+    : `<p class="summary">You’re on the free plan, tracking ${open} of ${limit} open invoices.</p>
+<div class="plan-cols plan-cols-app">${planColumns(lists, 'h2')}</div>
+<form method="post" action="/billing/checkout"><button class="btn">Upgrade for ${esc(price)} a month</button></form>
+<p class="quiet">Cancel any time. If you do, you keep your invoices and reminder history on the free plan.</p>`;
+  return layout({ title: 'Billing', user, msg, err, active: 'billing', body: `<div class="page-head"><h1>Billing</h1></div>${body}` });
 }
 
 function errorPage(user, statusCode, message) {
@@ -461,4 +500,4 @@ function errorPage(user, statusCode, message) {
   return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', body: `<main class="auth-sheet">${body}</main>` });
 }
 
-module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, waitlistNotice, waitlistAction, waitlistAdmin };
+module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, freeBanner, waitlistNotice, waitlistAction, waitlistAdmin };

@@ -1,4 +1,5 @@
 const db = require('./db');
+const plans = require('./plans');
 
 let smtp;
 function getSmtp() {
@@ -59,7 +60,7 @@ async function sendReminder(reminderId) {
       to: client.email,
       replyTo: user.replyTo || user.email,
       subject: r.subject,
-      text: r.body,
+      text: plans.isPaid(user) ? r.body : r.body + plans.footer(),
     });
     return db.update('reminders', r.id, { status: 'sent', sentAt: new Date().toISOString(), provider: out.provider, messageId: out.messageId, error: null });
   } catch (e) {

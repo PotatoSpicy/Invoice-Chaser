@@ -1,6 +1,6 @@
 # Kruux: invoice chaser for freelancers and small agencies
 
-Kruux sends polite, AI-drafted payment reminders for invoices from Stripe, QuickBooks Online, Xero or a CSV. Each client gets its own tone. Reminders stop as soon as an invoice is paid. The price is a flat $29/month.
+Kruux sends polite, AI-drafted payment reminders for invoices from Stripe, QuickBooks Online, Xero or a CSV. Each client gets its own tone. Reminders stop as soon as an invoice is paid. There are two plans: Free and Paid ($24.99/month).
 
 Check trademarks for "Kruux" in your market before you launch under it.
 
@@ -19,13 +19,13 @@ Open http://localhost:3000, create an account and import `public/sample.csv` (th
 Out of the box, without any keys, the app works like this:
 - **AI drafting** uses built-in templates. Add `ANTHROPIC_API_KEY` to get Claude-written drafts that follow each client's tone, notes and reminder history.
 - **Email** runs in *preview mode*. "Sent" emails land in the in-app **Outbox** and nothing leaves your machine.
-- **Billing** is off, so every feature is unlocked.
+- **Billing** is off, so every account gets the Paid features (see Plans below).
 
 `npm test` runs an end-to-end smoke test (signup, import, drafting, sending, paid detection, permissions, Stripe webhook).
 
 ## Waitlist (validating demand before launch)
 
-The landing page at `/` collects emails instead of trial sign-ups. Each address gets a confirmation email, and only addresses whose owner clicks **Confirm my email** count as confirmed. The confirm link opens a page with a button rather than confirming on load, so corporate link scanners can't confirm addresses by themselves.
+The landing page at `/` collects emails instead of account sign-ups. Each address gets a confirmation email, and only addresses whose owner clicks **Confirm my email** count as confirmed. The confirm link opens a page with a button rather than confirming on load, so corporate link scanners can't confirm addresses by themselves.
 
 - **See sign-ups**: set `ADMIN_PASSWORD`, then open `/admin/waitlist` (any username, that password). It shows confirmed vs. total sign-ups, which form they used (top or bottom of the page), and a CSV download. Without `ADMIN_PASSWORD` those pages return 404.
 - **Get told about each one**: set `WAITLIST_NOTIFY` to your own address to get an email whenever someone confirms.
@@ -36,11 +36,30 @@ The landing page at `/` collects emails instead of trial sign-ups. Each address 
 
 The app itself (dashboard, invoices, reminders) still works at `/signup` and `/login`.
 
+## Plans
+
+Every rule lives in `src/plans.js`, and the landing and billing pages read their feature lists from the same place in `src/views.js` (`planLists`).
+
+| | Free | Paid ($24.99/mo) |
+|---|---|---|
+| Open invoices | Up to 5 at a time (paid ones don't count) | Unlimited |
+| Getting invoices in | CSV and manual entry | Plus Stripe, QuickBooks and Xero sync |
+| When reminders are drafted | Only when the user clicks **Draft due reminders** | On schedule, every `SCHEDULER_MINUTES` |
+| Sending | One at a time, by the user | After approval, **Send all**, or auto-send |
+| Drafts | Templates | Claude-written (with `ANTHROPIC_API_KEY`), using client notes |
+| Reminder schedule | The default five steps | Editable |
+| Email footer | "Sent with Kruux" | None |
+| Tone per client, pause, stop when paid, replies to your inbox | Yes | Yes |
+
+- New accounts start on Free. There is no trial.
+- When the 5-invoice limit is reached, CSV rows and manual invoices past it are refused with a message, and so is reopening a paid invoice. Downgrading never deletes anything; it just stops new invoices until the user is under 5 again.
+- **If billing isn't set up** (no `STRIPE_SECRET_KEY` / `STRIPE_PRICE_ID`), every account gets the Paid features. That keeps local use simple, but it means you need billing configured to see the free plan.
+
 ## How the reminder engine works
 
 The default sequence is: 3 days before due, then 1, 7, 14 and 30 days after. Users can edit it under Settings.
 
-- The engine runs every `SCHEDULER_MINUTES` (default 60). It also runs when someone clicks **Sync & check now**.
+- The engine runs every `SCHEDULER_MINUTES` (default 60) for paid accounts. It also runs when someone clicks **Sync and check now** (paid) or **Draft due reminders** (free).
 - On each run it syncs any connected accounts. Invoices that are no longer open there are marked paid and their pending drafts are skipped.
 - Each open invoice gets **one** reminder for the latest step whose date has arrived. Steps are never duplicated, and older unsent drafts are superseded.
 - If an invoice's first reminder falls on a late step, firmness is capped at 3. Nobody gets "final notice" as a first email.
@@ -54,7 +73,7 @@ The default sequence is: 3 days before due, then 1, 7, 14 and 30 days after. Use
 2. **Xero**: create an app at developer.xero.com. Use the redirect URI `{BASE_URL}/integrations/xero/callback`, then set `XERO_CLIENT_ID` and `XERO_CLIENT_SECRET`. Xero apps created after March 2026 may need *granular* scopes (for example `accounting.invoices.read` instead of `accounting.transactions.read`), so set `XERO_SCOPES` to match your app's scope list. Going past 25 connected organisations requires Xero app certification.
 3. **QuickBooks**: create an app at developer.intuit.com. Use the redirect URI `{BASE_URL}/integrations/quickbooks/callback`, then set `QBO_CLIENT_ID` and `QBO_CLIENT_SECRET`. Test with `QBO_ENV=sandbox`. Switching to production requires Intuit's app assessment.
 4. **Stripe (customer invoices)**: no app registration is needed. Each user pastes a *restricted* key with read access to Invoices and Customers. An upgrade path is Stripe Connect OAuth.
-5. **Stripe (your $29/mo billing)**: create a $29/month recurring price and set `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID`. Then add a webhook to `{BASE_URL}/billing/webhook` for `checkout.session.completed` and `customer.subscription.*` events, and set `STRIPE_WEBHOOK_SECRET`. Enable the Customer Portal in Stripe settings.
+5. **Stripe (your $24.99/mo billing)**: create a $24.99/month recurring price and set `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID`. Then add a webhook to `{BASE_URL}/billing/webhook` for `checkout.session.completed` and `customer.subscription.*` events, and set `STRIPE_WEBHOOK_SECRET`. Enable the Customer Portal in Stripe settings.
 6. **Deploy**: any Node host with a persistent disk works (Render, Railway, Fly.io, a VPS). Set `NODE_ENV=production` and an `https://` `BASE_URL`.
 
 ## Before real customers: production checklist
@@ -75,7 +94,8 @@ src/ai.js            Claude drafting + template fallback
 src/mailer.js        Resend / SMTP / preview outbox
 src/importer.js      CSV parsing + invoice/client upserts
 src/integrations/    stripe.js, xero.js, quickbooks.js, oauth.js
-src/billing.js       $29/mo subscription via Stripe Checkout + webhook
+src/plans.js         Free vs. Paid rules (limits, gates, default schedule)
+src/billing.js       $24.99/mo subscription via Stripe Checkout + webhook
 src/waitlist.js      landing-page waitlist: double opt-in, owner view, CSV
 src/views.js         server-rendered HTML
 public/landing.js    three.js background + waitlist form (three is served from node_modules)
