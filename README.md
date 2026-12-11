@@ -1,8 +1,8 @@
-# Nudgely: invoice chaser for freelancers and small agencies
+# Kruux: invoice chaser for freelancers and small agencies
 
-Nudgely sends polite, AI-drafted payment reminders for invoices from Stripe, QuickBooks Online, Xero or a CSV. Each client gets its own tone. Reminders stop as soon as an invoice is paid. The price is a flat $29/month.
+Kruux sends polite, AI-drafted payment reminders for invoices from Stripe, QuickBooks Online, Xero or a CSV. Each client gets its own tone. Reminders stop as soon as an invoice is paid. The price is a flat $29/month.
 
-"Nudgely" is a placeholder name, so check trademarks before you launch under it.
+Check trademarks for "Kruux" in your market before you launch under it.
 
 ## Run it locally (Windows, Mac or Linux)
 
@@ -22,6 +22,19 @@ Out of the box, without any keys, the app works like this:
 - **Billing** is off, so every feature is unlocked.
 
 `npm test` runs an end-to-end smoke test (signup, import, drafting, sending, paid detection, permissions, Stripe webhook).
+
+## Waitlist (validating demand before launch)
+
+The landing page at `/` collects emails instead of trial sign-ups. Each address gets a confirmation email, and only addresses whose owner clicks **Confirm my email** count as confirmed. The confirm link opens a page with a button rather than confirming on load, so corporate link scanners can't confirm addresses by themselves.
+
+- **See sign-ups**: set `ADMIN_PASSWORD`, then open `/admin/waitlist` (any username, that password). It shows confirmed vs. total sign-ups, which form they used (top or bottom of the page), and a CSV download. Without `ADMIN_PASSWORD` those pages return 404.
+- **Get told about each one**: set `WAITLIST_NOTIFY` to your own address to get an email whenever someone confirms.
+- **Locally**, with no email provider set, confirmation emails are printed in the server console, so you can click the link from there.
+- **Abuse protection**: a hidden honeypot field, 6 submissions per IP per 10 minutes, and at most one confirmation email per address every 2 minutes.
+- People can remove themselves from `/waitlist/leave/<token>` (linked from the confirm page).
+- `BASE_URL` must be your public `https://` address, or the links in the emails will point at localhost.
+
+The app itself (dashboard, invoices, reminders) still works at `/signup` and `/login`.
 
 ## How the reminder engine works
 
@@ -63,6 +76,8 @@ src/mailer.js        Resend / SMTP / preview outbox
 src/importer.js      CSV parsing + invoice/client upserts
 src/integrations/    stripe.js, xero.js, quickbooks.js, oauth.js
 src/billing.js       $29/mo subscription via Stripe Checkout + webhook
+src/waitlist.js      landing-page waitlist: double opt-in, owner view, CSV
 src/views.js         server-rendered HTML
+public/landing.js    three.js background + waitlist form (three is served from node_modules)
 test/smoke.js        end-to-end test
 ```

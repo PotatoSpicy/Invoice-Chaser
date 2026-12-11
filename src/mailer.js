@@ -68,4 +68,12 @@ async function sendReminder(reminderId) {
   }
 }
 
-module.exports = { sendReminder, emailMode };
+// Product email from Kruux itself (waitlist confirmations, owner notices), not from a user's business.
+async function sendSystemEmail({ to, subject, text }) {
+  const fromAddr = process.env.EMAIL_FROM || 'hello@example.com';
+  const out = await deliver({ userId: null, from: `"Kruux" <${fromAddr}>`, to, replyTo: process.env.EMAIL_REPLY_TO || undefined, subject, text });
+  if (out.provider === 'preview') console.log(`[mail:preview] to ${to}: ${subject}\n${text}\n`);
+  return out;
+}
+
+module.exports = { sendReminder, sendSystemEmail, emailMode };

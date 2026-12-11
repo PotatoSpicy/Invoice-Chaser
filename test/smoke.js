@@ -11,6 +11,8 @@ process.env.DATA_FILE = path.join(tmp, 'db.json');
 process.env.FAKE_TODAY = '2026-12-09';
 for (const k of ['ANTHROPIC_API_KEY', 'SMTP_HOST', 'RESEND_API_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_PRICE_ID']) process.env[k] = '';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+process.env.ADMIN_PASSWORD = 'admin-test-pass';
+process.env.WAITLIST_NOTIFY = '';
 
 const app = require('../src/server');
 const db = require('../src/db');
@@ -138,6 +140,54 @@ async function req(method, url, form) {
   r = await req('POST', '/login', { email: 'ryan@example.com', password: 'wrong-password' });
   assert.ok(r.text.includes('incorrect'));
   ok('wrong password rejected');
+
+  // Waitlist: double opt-in, no duplicates, owner view
+  cookie = '';
+  const land = await req('GET', '/');
+  assert.ok(land.text.includes('Kruux') && land.text.includes('action="/waitlist"'));
+  const three = await fetch(base + '/static/three/three.module.js');
+  assert.strictEqual(three.status, 200);
+  ok('landing page has the waitlist form and three.js is served locally');
+
+  r = await req('POST', '/waitlist', { email: 'not-an-email', source: 'hero' });
+  assert.strictEqual(r.status, 400);
+  const json = async (form) => {
+    const res = await fetch(base + '/waitlist', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() });
+    return { status: res.status, body: await res.json() };
+  };
+  let w = await json({ email: ' Maya@Studio.com ', source: 'hero' });
+  assert.strictEqual(w.status, 200); assert.strictEqual(w.body.ok, true);
+  w = await json({ email: 'maya@studio.com', source: 'footer' });
+  assert.strictEqual(w.status, 200);
+  assert.strictEqual(db.all('waitlist').length, 1, 'same email twice should not duplicate');
+  const mails = db.all('outbox', (m) => m.to === 'maya@studio.com');
+  assert.strictEqual(mails.length, 1, 'confirmation resend is throttled');
+  const entry = db.all('waitlist')[0];
+  assert.ok(mails[0].text.includes(`/waitlist/confirm/${entry.token}`));
+  await json({ email: 'bot@spam.com', company: 'Acme' });
+  assert.strictEqual(db.all('waitlist').length, 1, 'honeypot submissions are dropped');
+  ok('waitlist signup validates, dedupes, throttles resends and drops bots');
+
+  r = await req('GET', `/waitlist/confirm/${entry.token}`);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(db.all('waitlist')[0].confirmed, false, 'GET must not confirm (link scanners)');
+  r = await req('POST', `/waitlist/confirm/${entry.token}`);
+  assert.ok(r.text.includes('on the list'));
+  assert.strictEqual(db.all('waitlist')[0].confirmed, true);
+  assert.strictEqual((await req('POST', '/waitlist/confirm/bogus-token-that-is-long-enough')).status, 404);
+  ok('confirmation needs a button press and a valid token');
+
+  assert.strictEqual((await fetch(base + '/admin/waitlist')).status, 401);
+  const auth = { authorization: 'Basic ' + Buffer.from('owner:admin-test-pass').toString('base64') };
+  const admin = await fetch(base + '/admin/waitlist', { headers: auth });
+  assert.ok((await admin.text()).includes('maya@studio.com'));
+  const csv = await (await fetch(base + '/admin/waitlist.csv', { headers: auth })).text();
+  assert.match(csv, /^email,confirmed/); assert.match(csv, /maya@studio\.com,yes/);
+  ok('owner view and CSV export sit behind ADMIN_PASSWORD');
+
+  await req('POST', `/waitlist/leave/${entry.token}`);
+  assert.strictEqual(db.all('waitlist').length, 0);
+  ok('leaving the waitlist deletes the address');
 
   server.close();
   console.log('\nAll smoke tests passed.');

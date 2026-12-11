@@ -12,6 +12,7 @@ const { sendReminder, emailMode } = require('./mailer');
 const { draftReminder, templateDraft, buildContext, money, TONES } = require('./ai');
 const { today, addDays, daysBetween, normalizeDate, pretty } = require('./dates');
 const { consumeState } = require('./integrations/oauth');
+const waitlist = require('./waitlist');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -20,6 +21,8 @@ app.disable('x-powered-by');
 app.post('/billing/webhook', express.raw({ type: 'application/json' }), billing.webhook);
 app.use(express.urlencoded({ extended: false, limit: '5mb' }));
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
+// three.js for the landing-page background, served from our own origin (no CDN).
+app.use('/static/three', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'build'), { maxAge: '7d' }));
 app.use(auth.loadUser);
 app.use((req, res, next) => {
   if (req.user) req.user = { ...req.user, draftCount: db.all('reminders', (r) => r.userId === req.user.id && r.status === 'draft').length };
@@ -30,6 +33,8 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   next();
 });
+
+app.use(waitlist);
 
 const requireUser = (req, res, next) => (req.user ? next() : res.redirect('/login'));
 const back = (res, to, msg, isErr = false) => res.redirect(`${to}${to.includes('?') ? '&' : '?'}${isErr ? 'err' : 'msg'}=${encodeURIComponent(msg)}`);
@@ -68,7 +73,14 @@ function demoDrafts() {
   return { sequence, demo: { to: 'Priya Nair, Harbor Dental', company: 'Harbor Dental', invoice: 'INV-2041', amount: '$1,850', drafts } };
 }
 
-app.get('/', (req, res) => (req.user ? res.redirect('/dashboard') : res.send(V.landing(demoDrafts()))));
+// The landing page shows one moment of that sequence: the reminder for an invoice 7 days late, in each tone.
+function landingDemo() {
+  const { sequence, demo } = demoDrafts();
+  const i = Math.max(0, sequence.findIndex((s) => s.offset === 7));
+  return { demo: { ...demo, drafts: Object.fromEntries(Object.entries(demo.drafts).map(([tone, list]) => [tone, list[i]])) } };
+}
+
+app.get('/', (req, res) => (req.user ? res.redirect('/dashboard') : res.send(V.landing(landingDemo()))));
 app.get('/signup', (req, res) => res.send(V.authForm('signup')));
 app.get('/login', (req, res) => res.send(V.authForm('login')));
 

@@ -108,7 +108,7 @@ const NAV = [['dashboard', 'Dashboard'], ['invoices', 'Invoices'], ['clients', '
 
 function head(title) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} | Nudgely</title>${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
+<title>${esc(title)} | Kruux</title>${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
 }
 
 function flashes(msg, err) {
@@ -123,7 +123,7 @@ function layout({ title, user, body, msg, err, banner = '', active = '' }) {
   return `${head(title)}<body class="app">
 <a class="skip" href="#main">Skip to content</a>
 <header class="masthead">
-  <a class="wordmark" href="/dashboard">Nudgely</a>
+  <a class="wordmark" href="/dashboard">Kruux</a>
   <div class="account"><a href="/billing"${active === 'billing' ? ' aria-current="page"' : ''}>Billing</a>
   <form method="post" action="/logout"><button class="linkish">Log out</button></form></div>
   <nav class="tabs" aria-label="Main">${tabs}</nav>
@@ -132,60 +132,110 @@ function layout({ title, user, body, msg, err, banner = '', active = '' }) {
 <script src="/static/app.js"></script></body></html>`;
 }
 
-function publicLayout({ title, body, msg, err, bodyClass = '' }) {
+function publicLayout({ title, body, msg, err, bodyClass = '', scripts = '' }) {
   return `${head(title)}<body class="public ${bodyClass}">
-<header class="pub-head"><a class="wordmark" href="/">Nudgely</a><nav class="pub-nav"><a href="/login">Log in</a><a class="btn btn-small" href="/signup">Start free trial</a></nav></header>
+<header class="pub-head"><a class="wordmark" href="/">Kruux</a><nav class="pub-nav"><a href="/login">Log in</a></nav></header>
 ${flashes(msg, err)}${body}
-<footer class="pub-foot"><span>Nudgely sends payment reminders for freelancers and small agencies.</span><a href="/signup">Create an account</a></footer>
-<script src="/static/app.js"></script></body></html>`;
+<footer class="pub-foot"><span>Kruux chases late invoices for freelancers and small agencies.</span><a href="/#join">Join the waitlist</a></footer>
+<script src="/static/app.js"></script>${scripts}</body></html>`;
 }
 
 // ---------------------------------------------------------------------------
 // Public pages
 // ---------------------------------------------------------------------------
-function landing({ sequence, demo }) {
-  const first = demo.drafts.warm[0];
-  return publicLayout({
-    title: 'Chase late invoices without writing the awkward email',
-    bodyClass: 'landing',
-    body: `<section class="hero">
-  <div class="hero-copy">
-    <h1>Chase late invoices without writing the awkward email.</h1>
-    <p class="lede">Nudgely watches your unpaid invoices and drafts each reminder in the tone you use with that client. You approve it, it sends, and it stops the day they pay.</p>
-    <p class="hero-actions"><a class="btn" href="/signup">Start a 14-day free trial</a><span class="quiet">No card needed. Works with Stripe, QuickBooks, Xero or a CSV.</span></p>
+function waitlistForm(source, id) {
+  return `<form class="join" method="post" action="/waitlist" data-async>
+  <input type="hidden" name="source" value="${esc(source)}">
+  <label class="hp" aria-hidden="true">Company<input name="company" tabindex="-1" autocomplete="off"></label>
+  <label class="sr" for="${id}">Email address</label>
+  <div class="join-row">
+    <input id="${id}" type="email" name="email" placeholder="you@yourstudio.com" autocomplete="email" required>
+    <button class="btn btn-join">Join the waitlist</button>
   </div>
-  <figure class="demo" aria-labelledby="demo-caption">
-    <div class="letter" aria-live="polite">
+  <p class="join-note" role="status" aria-live="polite">One email when early access opens. Nothing else.</p>
+</form>`;
+}
+
+function landing({ demo }) {
+  const first = demo.drafts.warm;
+  return publicLayout({
+    title: 'Late invoices, chased for you',
+    bodyClass: 'landing',
+    scripts: '<script type="importmap">{"imports":{"three":"/static/three/three.module.js"}}</script><script type="module" src="/static/landing.js"></script>',
+    body: `<section class="field" id="join">
+  <canvas class="field-canvas" aria-hidden="true"></canvas>
+  <div class="field-copy">
+    <h1>Stop chasing late invoices.</h1>
+    <p class="lede">Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.</p>
+    ${waitlistForm('hero', 'email-hero')}
+  </div>
+</section>
+<section class="concept" aria-labelledby="how-title">
+  <div class="concept-steps">
+    <h2 id="how-title">Three steps, then you’re out of the loop</h2>
+    <ol>
+      <li><h3>Connect your invoices</h3><p>Stripe, QuickBooks, Xero, or a CSV from anything else.</p></li>
+      <li><h3>Approve the drafts</h3><p>Each reminder is written in your voice: warm for some clients, direct for others.</p></li>
+      <li><h3>Get paid</h3><p>Reminders stop the moment an invoice is marked paid. Nobody gets nagged twice.</p></li>
+    </ol>
+  </div>
+  <figure class="sample">
+    <div class="letter">
       <dl class="letter-head">
         <dt>To</dt><dd>${esc(demo.to)}</dd>
-        <dt>Subject</dt><dd id="demo-subject">${esc(first.subject)}</dd>
+        <dt>Subject</dt><dd id="sample-subject">${esc(first.subject)}</dd>
       </dl>
-      <div class="letter-body" id="demo-body">${esc(first.body)}</div>
+      <div class="letter-body" id="sample-body">${esc(first.body)}</div>
     </div>
-    <fieldset class="seg" id="demo-tone">
-      <legend>How do you talk to ${esc(demo.company)}?</legend>
+    <fieldset class="seg" id="sample-tone">
+      <legend>A ${esc(demo.amount)} invoice, 7 days late. Pick the tone:</legend>
       ${['warm', 'neutral', 'direct'].map((t, i) => `<label><input type="radio" name="tone" value="${t}"${i === 0 ? ' checked' : ''}><span>${t[0].toUpperCase() + t.slice(1)}</span></label>`).join('')}
     </fieldset>
   </figure>
+  <script type="application/json" id="sample-data">${json(demo.drafts)}</script>
 </section>
-<section class="trail-band">
-  <figcaption id="demo-caption">Every unpaid invoice moves along a reminder sequence. Choose a step to read the email Nudgely would draft for ${esc(demo.invoice)}, a ${esc(demo.amount)} invoice.</figcaption>
-  ${trailSvg({ sequence, interactive: true, label: 'Reminder sequence. Choose a step to preview its email.' })}
-</section>
-<script type="application/json" id="demo-data">${json(demo.drafts)}</script>
-<section class="how">
-  <h2>How it works</h2>
-  <ol class="how-steps">
-    <li><h3>Bring in your invoices</h3><p>Connect Stripe, QuickBooks or Xero, or upload a CSV from any invoicing tool. Paid invoices drop out on their own.</p></li>
-    <li><h3>Tell it how you talk to each client</h3><p>Warm for the long-time client, direct for the one who needs it. Add notes like "AP pays on the 15th" and every draft takes them into account.</p></li>
-    <li><h3>Review and send</h3><p>Drafts wait for your OK, or switch on auto-send. A first email is never a final notice, and replies come straight to your inbox.</p></li>
-  </ol>
-</section>
-<section class="price">
-  <h2>One price for everyone: <span class="fig">$29</span> a month</h2>
-  <p>Unlimited invoices and clients, built for freelancers and teams of 2 to 15. Credit-control software made for finance departments usually starts around $250 a month.</p>
-  <a class="btn" href="/signup">Start a 14-day free trial</a>
+<section class="closing">
+  <p class="closing-price"><span class="fig">$29</span> a month, flat. Unlimited invoices and clients.</p>
+  ${waitlistForm('footer', 'email-footer')}
 </section>`,
+  });
+}
+
+function waitlistNotice({ title, message, ok }) {
+  return publicLayout({
+    title,
+    bodyClass: 'notice',
+    body: `<main class="auth-sheet" id="main"><h1>${esc(title)}</h1><p${ok ? '' : ' role="alert"'}>${esc(message)}</p><p><a href="/">Back to Kruux</a></p></main>`,
+  });
+}
+
+function waitlistAction({ kind, email, token }) {
+  const confirm = kind === 'confirm';
+  return publicLayout({
+    title: confirm ? 'Confirm your email' : 'Leave the waitlist',
+    bodyClass: 'notice',
+    body: `<main class="auth-sheet" id="main">
+<h1>${confirm ? 'Confirm your email' : 'Leave the waitlist'}</h1>
+<p>${confirm ? `Confirm <strong>${esc(email)}</strong> to hold your spot. We’ll email you once when early access opens.` : `Remove <strong>${esc(email)}</strong> from the Kruux waitlist? We’ll delete the address.`}</p>
+<form method="post" action="/waitlist/${confirm ? 'confirm' : 'leave'}/${esc(token)}" class="form"><button class="btn">${confirm ? 'Confirm my email' : 'Leave the waitlist'}</button></form>
+${confirm ? `<p class="quiet">Didn’t sign up? <a href="/waitlist/leave/${esc(token)}">Remove this address</a>.</p>` : ''}
+</main>`,
+  });
+}
+
+function waitlistAdmin({ entries }) {
+  const confirmed = entries.filter((e) => e.confirmed);
+  const week = new Date(Date.now() - 7 * 864e5).toISOString();
+  const rows = entries.map((e) => `<tr><td>${esc(e.email)}</td><td><span class="status s-${e.confirmed ? 'paid' : 'draft'}">${e.confirmed ? 'Confirmed' : 'Not confirmed yet'}</span></td><td>${esc(pretty(e.createdAt.slice(0, 10)))}</td><td>${esc(e.source || '')}</td></tr>`).join('');
+  return publicLayout({
+    title: 'Waitlist',
+    bodyClass: 'admin',
+    body: `<main class="sheet admin-sheet" id="main">
+<h1>Waitlist</h1>
+<p class="summary"><span class="fig">${confirmed.length}</span> confirmed of <span class="fig">${entries.length}</span> ${entries.length === 1 ? 'sign-up' : 'sign-ups'}. ${plural(confirmed.filter((e) => e.confirmedAt >= week).length, 'confirmation')} in the last 7 days.</p>
+<p><a class="btn btn-quiet btn-small" href="/admin/waitlist.csv">Download CSV</a></p>
+${entries.length ? `<div class="table-wrap"><table><thead><tr><th>Email</th><th>Status</th><th>Joined</th><th>Form</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="quiet">No sign-ups yet. Share the home page to start collecting emails.</p>'}
+</main>`,
   });
 }
 
@@ -196,7 +246,7 @@ function authForm(kind, { err, email = '' } = {}) {
     bodyClass: 'auth',
     err,
     body: `<section class="auth-sheet">
-<h1>${signup ? 'Create your account' : 'Log in to Nudgely'}</h1>
+<h1>${signup ? 'Create your account' : 'Log in to Kruux'}</h1>
 <p class="quiet">${signup ? 'Your 14-day trial starts now. No card needed.' : 'Pick up where your reminders left off.'}</p>
 <form method="post" action="/${kind}" class="form">
   ${signup ? '<label>Your name<input name="name" autocomplete="name" required></label><label><span>Business name <span class="opt">optional</span></span><input name="businessName" autocomplete="organization"></label>' : ''}
@@ -204,7 +254,7 @@ function authForm(kind, { err, email = '' } = {}) {
   <label><span>Password${signup ? ' <span class="opt">8 characters or more</span></span>' : ''}<input type="password" name="password" minlength="8" autocomplete="${signup ? 'new-password' : 'current-password'}" required></label>
   <button class="btn">${signup ? 'Create account' : 'Log in'}</button>
 </form>
-<p class="quiet">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New to Nudgely? <a href="/signup">Create an account</a>'}</p>
+<p class="quiet">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New to Kruux? <a href="/signup">Create an account</a>'}</p>
 </section>`,
   });
 }
@@ -358,7 +408,7 @@ function settingsPage({ user, sequence, integrations, emailMode, msg, err }) {
     <div><h3>${esc(g.label)} ${g.connected ? status('connected') : ''}</h3>
     ${g.connected ? `<p class="quiet">${esc(g.accountName || '')}${g.lastSyncAt ? `. Last synced ${esc(pretty(g.lastSyncAt.slice(0, 10)))}` : ''}</p>${g.lastError ? `<p class="flash flash-err">${esc(g.lastError)}</p>` : ''}`
       : g.key === 'stripe' ? '<p class="quiet">Paste a restricted key from Stripe with read access to Invoices and Customers.</p>'
-      : g.configured ? '<p class="quiet">Sign in to give Nudgely read-only access to your invoices.</p>'
+      : g.configured ? '<p class="quiet">Sign in to give Kruux read-only access to your invoices.</p>'
       : `<p class="quiet">Not available yet: the app owner needs to add ${g.key === 'xero' ? 'Xero' : 'QuickBooks'} app keys to the server settings.</p>`}</div>
     <div class="conn-actions">${g.connected ? `<form method="post" action="/integrations/${g.key}/sync"><button class="btn btn-small">Sync now</button></form>
       <form method="post" action="/integrations/${g.key}/disconnect"><button class="btn btn-small btn-quiet">Disconnect</button></form>`
@@ -400,7 +450,7 @@ function billingPage({ user, enabled, active, daysLeft, msg }) {
     body: `<div class="page-head"><h1>Billing</h1></div><section class="panel panel-narrow">
 ${!enabled ? '<p>Billing isn\'t set up on this server, so every feature is unlocked.</p>'
   : user.plan === 'active' ? `<p>You're on the <span class="fig">$29</span> monthly plan. Thanks for being a customer.</p><form method="post" action="/billing/portal"><button class="btn btn-quiet">Manage subscription</button></form>`
-  : `<p>${active ? `Your free trial ends in ${plural(daysLeft, 'day')}.` : 'Your free trial has ended. Nudgely still drafts reminders, but won\'t send them until you subscribe.'}</p>
+  : `<p>${active ? `Your free trial ends in ${plural(daysLeft, 'day')}.` : 'Your free trial has ended. Kruux still drafts reminders, but won\'t send them until you subscribe.'}</p>
      <form method="post" action="/billing/checkout"><button class="btn">Subscribe for $29 a month</button></form>`}
 </section>`,
   });
@@ -411,4 +461,4 @@ function errorPage(user, statusCode, message) {
   return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', body: `<main class="auth-sheet">${body}</main>` });
 }
 
-module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg };
+module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, waitlistNotice, waitlistAction, waitlistAdmin };
