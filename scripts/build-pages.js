@@ -33,7 +33,7 @@ if (KEY.startsWith('sb_secret_') || (jwtRole && jwtRole !== 'anon')) {
 const root = path.join(__dirname, '..');
 const out = path.join(root, 'dist');
 fs.rmSync(out, { recursive: true, force: true });
-fs.mkdirSync(path.join(out, 'static', 'three'), { recursive: true });
+fs.mkdirSync(path.join(out, 'static'), { recursive: true });
 
 // Server paths become relative ones that work under https://<user>.github.io/<repo>/.
 const relative = (html) => html
@@ -49,8 +49,50 @@ fs.writeFileSync(path.join(out, 'privacy.html'), relative(V.privacyPage({ static
 // GitHub Pages serves 404.html for any missing path, however deep, so it uses absolute URLs.
 fs.writeFileSync(path.join(out, '404.html'), relative(V.errorPage(null, 404, 'That page does not exist.')).replaceAll('"./', `"${SITE_URL}`));
 
-for (const f of ['style.css', 'landing.js', 'app.js', 'favicon.svg']) fs.copyFileSync(path.join(root, 'public', f), path.join(out, 'static', f));
-for (const f of ['three.module.js', 'three.core.js']) fs.copyFileSync(path.join(root, 'node_modules', 'three', 'build', f), path.join(out, 'static', 'three', f));
+for (const f of ['style.css', 'app.js', 'favicon.svg', 'og.jpg']) fs.copyFileSync(path.join(root, 'public', f), path.join(out, 'static', f));
+
+// One minified file with only the parts of three.js the background uses (about a third of the full library).
+require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'public', 'landing.js')],
+  outfile: path.join(out, 'static', 'landing.js'),
+  bundle: true, minify: true, format: 'esm', target: 'es2020', logLevel: 'warning',
+  alias: { three: path.join(root, 'node_modules', 'three', 'build', 'three.module.js') },
+});
+const indexFile = path.join(out, 'index.html');
+fs.writeFileSync(indexFile, fs.readFileSync(indexFile, 'utf8').replace(/<script type="importmap">.*?<\/script>/, ''));
+
+// For search engines and AI assistants: the page list, and a plain-language summary of the facts on the page.
+const today = new Date().toISOString().slice(0, 10);
+fs.writeFileSync(path.join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${SITE_URL}</loc><lastmod>${today}</lastmod></url>
+  <url><loc>${SITE_URL}privacy.html</loc><lastmod>${today}</lastmod></url>
+</urlset>
+`);
+const { price, freeLimit } = landingDemo();
+const plans = V.planLists({ price, limit: freeLimit });
+// Items read as one sentence here: lowercase each item's first letter, except acronyms like CSV.
+const asList = (items) => items.map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)).join('; ');
+fs.writeFileSync(path.join(out, 'llms.txt'), `# Kruux
+
+> ${V.SITE_DESCRIPTION} Kruux is in development; the waitlist is open.
+
+## How it works
+- Connect invoices: Kruux reads unpaid invoices from Stripe, QuickBooks or Xero, or a CSV from any other invoicing tool. It works alongside the tool you already use.
+- Approve the drafts: each reminder is written in the tone you choose for that client (warm, neutral or direct).
+- Get paid: reminders stop when an invoice is marked paid.
+
+## Plans
+- ${plans.free.name} (${plans.free.price}): ${asList(plans.free.items)}.
+- ${plans.paid.name} (${plans.paid.price} ${plans.paid.per}): ${asList(plans.paid.items)}.
+
+## Status
+In development. Both plans open at the same time. People on the waitlist get one email when they do.
+
+## Pages
+- Home and waitlist: ${SITE_URL}
+- Privacy: ${SITE_URL}privacy.html
+`);
 fs.writeFileSync(path.join(out, '.nojekyll'), ''); // serve files as they are, no Jekyll processing
 
 // Fail the build if any root-absolute link survived; it would 404 under the project path.

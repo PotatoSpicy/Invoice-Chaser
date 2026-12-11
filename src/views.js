@@ -107,14 +107,15 @@ const legend = `<ul class="legend">
 // ---------------------------------------------------------------------------
 const NAV = [['dashboard', 'Dashboard'], ['invoices', 'Invoices'], ['clients', 'Clients'], ['outbox', 'Outbox'], ['settings', 'Settings']];
 
-const SITE_DESCRIPTION = 'Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.';
+const SITE_DESCRIPTION = 'Payment reminders for freelancers and small agencies. Kruux writes each one in your tone, sends it when you approve, and stops the day they pay.';
 
-function head(title, { description = '', social = false } = {}) {
+function head(title, { description = '', social = false, jsonLd = null } = {}) {
   const base = (process.env.BASE_URL || '').replace(/\/$/, '');
   const meta = description ? `<meta name="description" content="${esc(description)}">` : '';
-  const og = social ? `<meta property="og:type" content="website"><meta property="og:site_name" content="Kruux"><meta property="og:title" content="Kruux: ${esc(title)}"><meta property="og:description" content="${esc(description)}">${base ? `<meta property="og:url" content="${esc(base)}/"><link rel="canonical" href="${esc(base)}/">` : ''}<meta name="twitter:card" content="summary"><meta name="theme-color" content="#1f2ab0">` : '';
+  const og = social ? `<meta property="og:type" content="website"><meta property="og:site_name" content="Kruux"><meta property="og:title" content="Kruux: ${esc(title)}"><meta property="og:description" content="${esc(description)}">${base ? `<meta property="og:url" content="${esc(base)}/"><link rel="canonical" href="${esc(base)}/">` : ''}${base ? `<meta property="og:image" content="${esc(base)}/static/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Kruux: Stop chasing late invoices.">` : ''}<meta name="twitter:card" content="${base ? 'summary_large_image' : 'summary'}"><meta name="theme-color" content="#1f2ab0">` : '';
+  const ld = jsonLd ? `<script type="application/ld+json">${json(jsonLd)}</script>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} | Kruux</title>${meta}${og}${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
+<title>${esc(title)} | Kruux</title>${meta}${og}${ld}${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
 }
 
 function flashes(msg, err) {
@@ -199,18 +200,39 @@ function freeBanner({ open, limit, price }) {
   return `<p class="trial">You’re on the free plan: ${open} of ${limit} open invoices tracked, and reminders are drafted only when you ask. <a href="/billing">Upgrade for ${esc(price)} a month</a> to have them drafted and sent on schedule.</p>`;
 }
 
+// Schema.org description of the product, built from the same plan list the page shows.
+// Only facts visible on the page: no ratings, no availability date.
+function softwareJsonLd({ price, freeLimit }) {
+  const base = (process.env.BASE_URL || '').replace(/\/$/, '');
+  const lists = planLists({ price, limit: freeLimit });
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'Kruux',
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Web',
+    description: SITE_DESCRIPTION,
+    ...(base ? { url: `${base}/` } : {}),
+    offers: [
+      { '@type': 'Offer', name: lists.free.name, price: '0', priceCurrency: 'USD', description: lists.free.items.join('. ') + '.' },
+      { '@type': 'Offer', name: lists.paid.name, price: price.replace(/[^0-9.]/g, ''), priceCurrency: 'USD', description: lists.paid.items.join('. ') + '.',
+        priceSpecification: { '@type': 'UnitPriceSpecification', price: price.replace(/[^0-9.]/g, ''), priceCurrency: 'USD', billingDuration: 'P1M' } },
+    ],
+  };
+}
+
 function landing({ demo, price, freeLimit, remote = null }) {
   const first = demo.drafts.warm;
   return publicLayout({
-    title: 'Late invoices, chased for you',
+    title: 'Payment reminders for freelancers and small agencies',
     bodyClass: 'landing',
-    meta: { description: SITE_DESCRIPTION, social: true },
+    meta: { description: SITE_DESCRIPTION, social: true, jsonLd: softwareJsonLd({ price, freeLimit }) },
     scripts: '<script type="importmap">{"imports":{"three":"/static/three/three.module.js"}}</script><script type="module" src="/static/landing.js"></script>',
     body: `<section class="field" id="join">
   <canvas class="field-canvas" aria-hidden="true"></canvas>
   <div class="field-copy">
     <h1>Stop chasing late invoices.</h1>
-    <p class="lede">Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.</p>
+    <p class="lede">For freelancers and small agencies. Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.</p>
     ${waitlistForm('hero', 'email-hero', remote)}
   </div>
 </section>
@@ -218,7 +240,7 @@ function landing({ demo, price, freeLimit, remote = null }) {
   <div class="concept-steps">
     <h2 id="how-title">Three steps, then you’re out of the loop</h2>
     <ol>
-      <li><h3>Connect your invoices</h3><p>Stripe, QuickBooks, Xero, or a CSV from anything else.</p></li>
+      <li><h3>Connect your invoices</h3><p>Keep the invoicing tool you use now. Kruux reads unpaid invoices from Stripe, QuickBooks or Xero, or a CSV from anything else.</p></li>
       <li><h3>Approve the drafts</h3><p>Each reminder is written in your voice: warm for some clients, direct for others.</p></li>
       <li><h3>Get paid</h3><p>Reminders stop the moment an invoice is marked paid. Nobody gets nagged twice.</p></li>
     </ol>
@@ -243,7 +265,7 @@ function landing({ demo, price, freeLimit, remote = null }) {
   <div class="plan-cols">${planColumns(planLists({ price, limit: freeLimit }))}</div>
 </section>
 <section class="closing">
-  <p class="closing-line">Both plans open together. Get one email when they do.</p>
+  <p class="closing-line">Kruux is in development. Both plans open together, and you’ll get one email when they do.</p>
   ${waitlistForm('footer', 'email-footer', remote)}
 </section>`,
   });
@@ -539,4 +561,4 @@ function errorPage(user, statusCode, message) {
   return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', body: `<main class="auth-sheet">${body}</main>` });
 }
 
-module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, freeBanner, waitlistNotice, waitlistAction, waitlistAdmin, privacyPage };
+module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, freeBanner, waitlistNotice, waitlistAction, waitlistAdmin, privacyPage, planLists, SITE_DESCRIPTION };
