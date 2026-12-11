@@ -14,11 +14,29 @@ const { today, addDays, daysBetween, normalizeDate, pretty } = require('./dates'
 const { consumeState } = require('./integrations/oauth');
 const waitlist = require('./waitlist');
 const plans = require('./plans');
+const config = require('./config');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
 app.disable('x-powered-by');
+// Hosts like Render, Railway and Fly put one proxy in front of the app. Without this every visitor
+// shares the proxy's IP, and the waitlist's per-IP limit would block everyone at once.
+app.set('trust proxy', Number(process.env.TRUST_PROXY ?? (config.isProduction() ? 1 : 0)));
+app.use((req, res, next) => {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (config.isProduction()) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
+// Landing-only deployments answer the landing page, waitlist and owner view, and nothing else.
+app.use((req, res, next) => {
+  if (!config.landingOnly() || config.isLandingPath(req.path)) return next();
+  res.status(404).send(V.errorPage(null, 404, 'That page does not exist.'));
+});
+app.get('/healthz', (req, res) => res.type('text').send('ok'));
+app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\nDisallow: /admin/\nDisallow: /waitlist/\n${config.landingOnly() ? '' : 'Disallow: /dashboard\n'}`));
 app.post('/billing/webhook', express.raw({ type: 'application/json' }), billing.webhook);
 app.use(express.urlencoded({ extended: false, limit: '5mb' }));
 app.use('/static', express.static(path.join(__dirname, '..', 'public')));
@@ -27,11 +45,6 @@ app.use('/static/three', express.static(path.join(__dirname, '..', 'node_modules
 app.use(auth.loadUser);
 app.use((req, res, next) => {
   if (req.user) req.user = { ...req.user, draftCount: db.all('reminders', (r) => r.userId === req.user.id && r.status === 'draft').length };
-  next();
-});
-app.use((req, res, next) => {
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
   next();
 });
 
@@ -82,7 +95,8 @@ function landingDemo() {
   return { price: plans.PRICE, freeLimit: plans.FREE_OPEN_INVOICES, demo: { ...demo, drafts: Object.fromEntries(Object.entries(demo.drafts).map(([tone, list]) => [tone, list[i]])) } };
 }
 
-app.get('/', (req, res) => (req.user ? res.redirect('/dashboard') : res.send(V.landing(landingDemo()))));
+app.get('/', (req, res) => (req.user && !config.landingOnly() ? res.redirect('/dashboard') : res.send(V.landing(landingDemo()))));
+app.get('/privacy', (req, res) => res.send(V.privacyPage()));
 app.get('/signup', (req, res) => res.send(V.authForm('signup')));
 app.get('/login', (req, res) => res.send(V.authForm('login')));
 
@@ -428,17 +442,28 @@ app.post('/billing/checkout', requireUser, billing.checkout);
 app.post('/billing/portal', requireUser, billing.portal);
 
 // ---------------- Errors ----------------
-app.use((req, res) => res.status(404).send(V.errorPage(req.user, 404, 'That page does not exist.')));
+const pageUser = (req) => (config.landingOnly() ? null : req.user);
+app.use((req, res) => res.status(404).send(V.errorPage(pageUser(req), 404, 'That page does not exist.')));
 app.use((err, req, res, _next) => {
   if (err.status !== 404) console.error(err);
-  res.status(err.status || 500).send(V.errorPage(req.user, err.status || 500, err.status === 404 ? 'That page does not exist.' : err.message));
+  res.status(err.status || 500).send(V.errorPage(pageUser(req), err.status || 500, err.status === 404 ? 'That page does not exist.' : err.message));
 });
 
 if (require.main === module) {
+  if (config.isProduction()) {
+    const { errors, warnings } = config.productionCheck({ emailMode: emailMode() });
+    for (const w of warnings) console.warn(`[config] warning: ${w}`);
+    if (errors.length) {
+      for (const e of errors) console.error(`[config] ${e}`);
+      console.error('[config] Not starting. Fix the settings above (see README, "Deploy the landing page").');
+      process.exit(1);
+    }
+  }
   app.listen(PORT, () => {
-    console.log(`Invoice chaser running at http://localhost:${PORT}`);
-    console.log(`Email: ${emailMode()} · AI drafting: ${process.env.ANTHROPIC_API_KEY ? 'Claude' : 'templates'} · Billing: ${billing.enabled() ? 'on' : 'off'}`);
-    scheduler.start();
+    console.log(`Kruux ${config.landingOnly() ? 'landing page (waitlist only)' : 'app'} running on port ${PORT}`);
+    console.log(`Email: ${emailMode()} · Data: ${process.env.DATA_FILE || 'data/db.json'}${config.landingOnly() ? '' : ` · AI drafting: ${process.env.ANTHROPIC_API_KEY ? 'Claude' : 'templates'} · Billing: ${billing.enabled() ? 'on' : 'off'}`}`);
+    // The reminder schedule belongs to the app; a landing-only site has nothing to chase.
+    if (!config.landingOnly()) scheduler.start();
   });
 }
 

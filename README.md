@@ -23,6 +23,37 @@ Out of the box, without any keys, the app works like this:
 
 `npm test` runs an end-to-end smoke test (signup, import, drafting, sending, paid detection, permissions, Stripe webhook).
 
+## Deploy the landing page
+
+`LANDING_ONLY=true` makes the server answer only the landing page, the waitlist, `/privacy`, `/healthz`, `/robots.txt` and your `/admin/waitlist` view. Logins, the invoice app, billing and the reminder schedule are all switched off (their URLs return 404). The `Dockerfile` sets this for you.
+
+**1. Email.** Create a [Resend](https://resend.com) account (or use any SMTP provider), add your domain and finish its SPF/DKIM records until it shows as verified. Without this, confirmation emails won't arrive.
+
+**2. Host.** Any host that builds a Dockerfile and offers a persistent disk works (Render, Railway, Fly.io, a VPS). On Render, for example: New → Web Service → this repo → Docker, then add a Disk mounted at `/data`. The health check path is `/healthz`.
+
+**3. Settings.** Set these on the host:
+
+| Setting | Value |
+|---|---|
+| `BASE_URL` | Your public address, e.g. `https://kruux.com` (required) |
+| `RESEND_API_KEY` | From Resend (required, or set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`) |
+| `EMAIL_FROM` | An address on your verified domain, e.g. `hello@kruux.com` (required) |
+| `ADMIN_PASSWORD` | A long password for `/admin/waitlist` |
+| `WAITLIST_NOTIFY` | Your own email, to hear about each confirmed sign-up |
+| `EMAIL_REPLY_TO` | Optional: where replies to the confirmation email go |
+
+The Dockerfile already sets `NODE_ENV=production`, `LANDING_ONLY=true` and `DATA_FILE=/data/db.json`. Without Docker, set those three yourself and run `npm ci --omit=dev && npm start`.
+
+In production the server **refuses to start** if `BASE_URL` isn't https, no email provider is set, or `EMAIL_FROM` is missing, and the log says which. It also warns about a missing `ADMIN_PASSWORD`, `DATA_FILE` or `WAITLIST_NOTIFY`.
+
+**4. Check it.** After the first deploy: sign up with your own address, click the link in the email, press **Confirm my email**, then open `/admin/waitlist` and download the CSV.
+
+Notes:
+- The app expects one proxy in front of it (true on Render, Railway and Fly) so it can rate-limit by visitor. If you put another proxy or CDN in front, set `TRUST_PROXY` to the number of proxies.
+- Sign-ups are stored in one JSON file. That's fine for a waitlist on a single server; don't run more than one instance against the same disk.
+- Back up `/data/db.json` now and then, or download the CSV.
+- Read `/privacy` before launch and adjust it if your setup differs (for example, if you add analytics).
+
 ## Waitlist (validating demand before launch)
 
 The landing page at `/` collects emails instead of account sign-ups. Each address gets a confirmation email, and only addresses whose owner clicks **Confirm my email** count as confirmed. The confirm link opens a page with a button rather than confirming on load, so corporate link scanners can't confirm addresses by themselves.

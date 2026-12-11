@@ -1,6 +1,7 @@
 // Server-rendered HTML views. Every dynamic value goes through esc().
 const { pretty, daysBetween, today } = require('./dates');
 const { money } = require('./ai');
+const config = require('./config');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -106,9 +107,14 @@ const legend = `<ul class="legend">
 // ---------------------------------------------------------------------------
 const NAV = [['dashboard', 'Dashboard'], ['invoices', 'Invoices'], ['clients', 'Clients'], ['outbox', 'Outbox'], ['settings', 'Settings']];
 
-function head(title) {
+const SITE_DESCRIPTION = 'Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.';
+
+function head(title, { description = '', social = false } = {}) {
+  const base = (process.env.BASE_URL || '').replace(/\/$/, '');
+  const meta = description ? `<meta name="description" content="${esc(description)}">` : '';
+  const og = social ? `<meta property="og:type" content="website"><meta property="og:site_name" content="Kruux"><meta property="og:title" content="Kruux: ${esc(title)}"><meta property="og:description" content="${esc(description)}">${base ? `<meta property="og:url" content="${esc(base)}/"><link rel="canonical" href="${esc(base)}/">` : ''}<meta name="twitter:card" content="summary"><meta name="theme-color" content="#1f2ab0">` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} | Kruux</title>${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
+<title>${esc(title)} | Kruux</title>${meta}${og}${FONTS}<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>`;
 }
 
 function flashes(msg, err) {
@@ -132,11 +138,12 @@ function layout({ title, user, body, msg, err, banner = '', active = '' }) {
 <script src="/static/app.js"></script></body></html>`;
 }
 
-function publicLayout({ title, body, msg, err, bodyClass = '', scripts = '' }) {
-  return `${head(title)}<body class="public ${bodyClass}">
-<header class="pub-head"><a class="wordmark" href="/">Kruux</a><nav class="pub-nav"><a href="/login">Log in</a></nav></header>
+function publicLayout({ title, body, msg, err, bodyClass = '', scripts = '', meta = {} }) {
+  const nav = config.landingOnly() ? '' : '<nav class="pub-nav"><a href="/login">Log in</a></nav>';
+  return `${head(title, meta)}<body class="public ${bodyClass}">
+<header class="pub-head"><a class="wordmark" href="/">Kruux</a>${nav}</header>
 ${flashes(msg, err)}${body}
-<footer class="pub-foot"><span>Kruux chases late invoices for freelancers and small agencies.</span><a href="/#join">Join the waitlist</a></footer>
+<footer class="pub-foot"><span>Kruux chases late invoices for freelancers and small agencies.</span><span class="pub-foot-links"><a href="/privacy">Privacy</a><a href="/#join">Join the waitlist</a></span></footer>
 <script src="/static/app.js"></script>${scripts}</body></html>`;
 }
 
@@ -195,6 +202,7 @@ function landing({ demo, price, freeLimit }) {
   return publicLayout({
     title: 'Late invoices, chased for you',
     bodyClass: 'landing',
+    meta: { description: SITE_DESCRIPTION, social: true },
     scripts: '<script type="importmap">{"imports":{"three":"/static/three/three.module.js"}}</script><script type="module" src="/static/landing.js"></script>',
     body: `<section class="field" id="join">
   <canvas class="field-canvas" aria-hidden="true"></canvas>
@@ -236,6 +244,22 @@ function landing({ demo, price, freeLimit }) {
   <p class="closing-line">Both plans open together. Get one email when they do.</p>
   ${waitlistForm('footer', 'email-footer')}
 </section>`,
+  });
+}
+
+function privacyPage() {
+  const contact = process.env.EMAIL_REPLY_TO || process.env.EMAIL_FROM || '';
+  return publicLayout({
+    title: 'Privacy',
+    bodyClass: 'notice',
+    meta: { description: 'What Kruux keeps when you join the waitlist.' },
+    body: `<main class="auth-sheet prose" id="main">
+<h1>Privacy</h1>
+<p>When you join the waitlist, Kruux keeps your email address, when you joined and confirmed, which of the two forms you used, and the address of the page you signed up on.</p>
+<p>We use it for two things: the email asking you to confirm, and one email when early access opens. We don’t sell it or share it, and we don’t add you to other lists.</p>
+<p>The confirmation email is sent through our email provider. The site uses no analytics or tracking cookies. Fonts load from Google Fonts, which sees your IP address when it serves them.</p>
+<p>To leave the waitlist, use the “leave the waitlist” link in your confirmation email, and we delete your address.${contact ? ` Or write to <a href="mailto:${esc(contact)}">${esc(contact)}</a>.` : ''}</p>
+</main>`,
   });
 }
 
@@ -500,4 +524,4 @@ function errorPage(user, statusCode, message) {
   return user ? layout({ title: 'Error', user, body }) : publicLayout({ title: 'Error', body: `<main class="auth-sheet">${body}</main>` });
 }
 
-module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, freeBanner, waitlistNotice, waitlistAction, waitlistAdmin };
+module.exports = { esc, layout, landing, authForm, dashboard, invoicesPage, invoiceDetail, clientsPage, reminderPage, settingsPage, outboxPage, billingPage, errorPage, trailSvg, freeBanner, waitlistNotice, waitlistAction, waitlistAdmin, privacyPage };

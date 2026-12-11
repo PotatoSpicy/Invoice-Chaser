@@ -256,6 +256,46 @@ async function req(method, url, form) {
   assert.strictEqual(db.all('waitlist').length, 0);
   ok('leaving the waitlist deletes the address');
 
+  // Landing-only deployment: just the landing page, waitlist and owner view
+  process.env.LANDING_ONLY = 'true';
+  cookie = '';
+  await req('POST', '/login', { email: 'ryan@example.com', password: 'password123' }); // 404s, so no session
+  const home = await req('GET', '/');
+  assert.strictEqual(home.status, 200);
+  assert.ok(!home.text.includes('href="/login"'), 'no Log in link on a landing-only site');
+  assert.ok(home.text.includes('og:title') && home.text.includes('name="description"'));
+  for (const [m, u] of [['GET', '/login'], ['GET', '/signup'], ['POST', '/signup'], ['GET', '/dashboard'], ['GET', '/invoices'], ['GET', '/settings'], ['POST', '/billing/webhook'], ['GET', '/integrations/xero/connect']]) {
+    assert.strictEqual((await req(m, u)).status, 404, `${m} ${u} should be off`);
+  }
+  for (const u of ['/privacy', '/healthz', '/robots.txt', '/static/landing.js', '/static/three/three.module.js']) assert.strictEqual((await req('GET', u)).status, 200, u);
+  assert.strictEqual((await fetch(base + '/admin/waitlist', { headers: auth })).status, 200);
+  ok('landing-only mode serves the landing page, waitlist, privacy and owner view, and nothing else');
+
+  // Behind a host's proxy, visitors are told apart by X-Forwarded-For, so one busy proxy doesn't block everyone.
+  app.set('trust proxy', 1);
+  for (let i = 0; i < 8; i++) {
+    const res = await fetch(base + '/waitlist', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': `203.0.113.${i}` }, body: `email=person${i}%40example.com` });
+    assert.strictEqual(res.status, 200, `visitor ${i} should not be rate limited`);
+  }
+  let last;
+  for (let i = 0; i < 7; i++) last = await fetch(base + '/waitlist', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '198.51.100.9' }, body: `email=spam${i}%40example.com` });
+  assert.strictEqual(last.status, 429);
+  ok('rate limit is per visitor behind a proxy');
+  app.set('trust proxy', 0);
+  delete process.env.LANDING_ONLY;
+
+  const config = require('../src/config');
+  const saved = { ...process.env };
+  Object.assign(process.env, { BASE_URL: 'http://localhost:3000', EMAIL_FROM: '' });
+  let chk = config.productionCheck({ emailMode: 'preview' });
+  assert.strictEqual(chk.errors.length, 3);
+  Object.assign(process.env, { BASE_URL: 'https://kruux.example', EMAIL_FROM: 'hello@kruux.example', ADMIN_PASSWORD: 'x', DATA_FILE: '/data/db.json', WAITLIST_NOTIFY: 'me@kruux.example' });
+  chk = config.productionCheck({ emailMode: 'resend' });
+  assert.deepStrictEqual(chk, { errors: [], warnings: [] });
+  for (const k of ['BASE_URL', 'EMAIL_FROM', 'WAITLIST_NOTIFY']) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+  process.env.ADMIN_PASSWORD = saved.ADMIN_PASSWORD; process.env.DATA_FILE = saved.DATA_FILE;
+  ok('production start refuses a setup that would lose confirmation emails');
+
   server.close();
   console.log('\nAll smoke tests passed.');
   process.exit(0);

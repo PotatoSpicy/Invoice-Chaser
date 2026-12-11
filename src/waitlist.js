@@ -44,6 +44,8 @@ Kruux chases late invoices for you. It drafts each reminder in the tone you use 
 
 If you didn't ask to join, ignore this email and you won't hear from us again.
 
+To leave the waitlist at any time: ${baseUrl()}/waitlist/leave/${entry.token}
+
 Kruux`,
   });
 }
