@@ -23,6 +23,19 @@ Out of the box, without any keys, the app works like this:
 
 `npm test` runs an end-to-end smoke test (signup, import, drafting, sending, paid detection, permissions, Stripe webhook).
 
+## Landing page on GitHub Pages (static, emails in Supabase)
+
+GitHub Pages can't run the Node server, so this version of the landing page is static and its waitlist form writes straight to a Supabase table. There is **no confirmation email** and no per-visitor rate limit in this setup; for double opt-in, use the Node deployment below instead.
+
+1. **Database.** Run `supabase/kruux_waitlist.sql` in your Supabase project (SQL editor). Visitors can only add an email and the form name; nobody can read the table without your dashboard login.
+2. **Build.** With your project's URL and *publishable* key (Project Settings → API Keys):
+   ```bash
+   SUPABASE_URL=https://<ref>.supabase.co SUPABASE_PUBLISHABLE_KEY=sb_publishable_... SITE_URL=https://<user>.github.io/<repo>/ CONTACT_EMAIL=you@yourdomain.com npm run build:pages
+   ```
+   The build refuses secret keys. `CONTACT_EMAIL` goes on the privacy page so people can ask to be removed.
+3. **Publish.** Push the contents of `dist/` to the `gh-pages` branch, then in GitHub: Settings → Pages → Deploy from a branch → `gh-pages` / root.
+4. **Read sign-ups** in Supabase: Table Editor → `kruux_waitlist` (export to CSV from there).
+
 ## Deploy the landing page
 
 `LANDING_ONLY=true` makes the server answer only the landing page, the waitlist, `/privacy`, `/healthz`, `/robots.txt` and your `/admin/waitlist` view. Logins, the invoice app, billing and the reminder schedule are all switched off (their URLs return 404). The `Dockerfile` sets this for you.
@@ -127,6 +140,8 @@ src/importer.js      CSV parsing + invoice/client upserts
 src/integrations/    stripe.js, xero.js, quickbooks.js, oauth.js
 src/plans.js         Free vs. Paid rules (limits, gates, default schedule)
 src/billing.js       $24.99/mo subscription via Stripe Checkout + webhook
+scripts/build-pages.js  static landing page for GitHub Pages → dist/
+supabase/kruux_waitlist.sql  waitlist table for the static page
 src/waitlist.js      landing-page waitlist: double opt-in, owner view, CSV
 src/views.js         server-rendered HTML
 public/landing.js    three.js background + waitlist form (three is served from node_modules)

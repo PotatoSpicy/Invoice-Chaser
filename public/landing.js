@@ -126,28 +126,54 @@ if (canvas) invoiceField(canvas);
 })();
 
 // ---------------------------------------------------------------------------
-// Waitlist forms: submit in place. Without JavaScript they post normally.
+// Waitlist forms: submit in place. On the Node server they post to /waitlist
+// (which emails a confirmation link). On the static GitHub Pages build they add
+// a row to the Supabase waitlist table directly; visitors can insert, never read.
 // ---------------------------------------------------------------------------
+const DONE = 'You’re on the list. We’ll email you once when early access opens.';
+const EMAIL_RE = /^[^\s@<>"]{1,64}@[^\s@<>"]+\.[a-z]{2,}$/i;
+
+async function submitToServer(form) {
+  const res = await fetch(form.action, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(new FormData(form)),
+  });
+  return res.json();
+}
+
+async function submitToSupabase(form) {
+  const data = new FormData(form);
+  const email = String(data.get('email') || '').trim().toLowerCase();
+  if (data.get('company')) return { ok: true, message: DONE }; // honeypot: bots get the same answer and nothing is stored
+  if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, message: 'Enter a full email address, like you@yourstudio.com.' };
+  const res = await fetch(form.dataset.endpoint, {
+    method: 'POST',
+    headers: { apikey: form.dataset.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ email, source: String(data.get('source') || '').slice(0, 40) }),
+  });
+  // 409 means the address is already on the list. Same answer, so the form can't be used to look people up.
+  if (res.status === 201 || res.status === 409) return { ok: true, message: DONE };
+  if (res.status === 400) return { ok: false, message: 'Enter a full email address, like you@yourstudio.com.' };
+  return { ok: false, message: 'We couldn’t add you just now. Try again in a minute.' };
+}
+
 document.querySelectorAll('form.join').forEach((form) => {
   const note = form.querySelector('.join-note');
   const button = form.querySelector('button');
+  const remote = Boolean(form.dataset.endpoint);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     button.disabled = true;
     form.classList.remove('is-error');
     note.textContent = 'Sending…';
     try {
-      const res = await fetch(form.action, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(new FormData(form)),
-      });
-      const out = await res.json();
+      const out = await (remote ? submitToSupabase(form) : submitToServer(form));
       note.textContent = out.message;
       if (out.ok) {
         form.classList.add('is-done');
         form.querySelector('input[type=email]').readOnly = true;
-        button.textContent = 'Link sent';
+        button.textContent = remote ? 'Added' : 'Link sent';
         return;
       }
       form.classList.add('is-error');

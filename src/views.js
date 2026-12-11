@@ -150,8 +150,10 @@ ${flashes(msg, err)}${body}
 // ---------------------------------------------------------------------------
 // Public pages
 // ---------------------------------------------------------------------------
-function waitlistForm(source, id) {
-  return `<form class="join" method="post" action="/waitlist" data-async>
+// With `remote` (the static GitHub Pages build) the form posts straight to the Supabase table instead of /waitlist.
+function waitlistForm(source, id, remote) {
+  const target = remote ? `action="#join" data-endpoint="${esc(remote.endpoint)}" data-key="${esc(remote.key)}"` : 'method="post" action="/waitlist"';
+  return `<form class="join" ${target} data-async>
   <input type="hidden" name="source" value="${esc(source)}">
   <label class="hp" aria-hidden="true">Company<input name="company" tabindex="-1" autocomplete="off"></label>
   <label class="sr" for="${id}">Email address</label>
@@ -197,7 +199,7 @@ function freeBanner({ open, limit, price }) {
   return `<p class="trial">You’re on the free plan: ${open} of ${limit} open invoices tracked, and reminders are drafted only when you ask. <a href="/billing">Upgrade for ${esc(price)} a month</a> to have them drafted and sent on schedule.</p>`;
 }
 
-function landing({ demo, price, freeLimit }) {
+function landing({ demo, price, freeLimit, remote = null }) {
   const first = demo.drafts.warm;
   return publicLayout({
     title: 'Late invoices, chased for you',
@@ -209,7 +211,7 @@ function landing({ demo, price, freeLimit }) {
   <div class="field-copy">
     <h1>Stop chasing late invoices.</h1>
     <p class="lede">Kruux writes each payment reminder in the tone you use with that client, sends it when you approve, and stops the day they pay.</p>
-    ${waitlistForm('hero', 'email-hero')}
+    ${waitlistForm('hero', 'email-hero', remote)}
   </div>
 </section>
 <section class="concept" aria-labelledby="how-title">
@@ -242,13 +244,26 @@ function landing({ demo, price, freeLimit }) {
 </section>
 <section class="closing">
   <p class="closing-line">Both plans open together. Get one email when they do.</p>
-  ${waitlistForm('footer', 'email-footer')}
+  ${waitlistForm('footer', 'email-footer', remote)}
 </section>`,
   });
 }
 
-function privacyPage() {
-  const contact = process.env.EMAIL_REPLY_TO || process.env.EMAIL_FROM || '';
+function privacyPage({ staticSite = false, contact = process.env.EMAIL_REPLY_TO || process.env.EMAIL_FROM || '' } = {}) {
+  if (staticSite) {
+    return publicLayout({
+      title: 'Privacy',
+      bodyClass: 'notice',
+      meta: { description: 'What Kruux keeps when you join the waitlist.' },
+      body: `<main class="auth-sheet prose" id="main">
+<h1>Privacy</h1>
+<p>When you join the waitlist, Kruux keeps your email address, when you joined, and which of the two forms you used.</p>
+<p>We use it for one thing: a single email when early access opens. We don’t sell it or share it, and we don’t add you to other lists.</p>
+<p>Addresses are stored with our database provider, Supabase. This site is hosted on GitHub Pages and uses no analytics or tracking cookies. Fonts load from Google Fonts, which sees your IP address when it serves them.</p>
+${contact ? `<p>To leave the waitlist, write to <a href="mailto:${esc(contact)}">${esc(contact)}</a> and we’ll delete your address.</p>` : ''}
+</main>`,
+    });
+  }
   return publicLayout({
     title: 'Privacy',
     bodyClass: 'notice',

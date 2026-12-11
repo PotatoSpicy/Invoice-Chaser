@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js",
+    "build:pages": "node scripts/build-pages.js"
   },
   "engines": {
     "node": ">=20"
